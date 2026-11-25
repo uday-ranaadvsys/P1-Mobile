@@ -27,6 +27,8 @@ import { PartSheet } from './PartSheet';
 /** Digits and one point only, as typed ("12.5"). */
 const decimal = (text: string) => text.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
 
+const DEFAULT_TICK = { on: 'Received in this GRN', off: 'Not received now (stays open on the order)' };
+
 const DISCOUNT_OPTIONS = [
   { value: DISCOUNT_TYPE.PERCENTAGE, label: '%' },
   { value: DISCOUNT_TYPE.AMOUNT, label: '₹' },
@@ -37,7 +39,7 @@ const DISCOUNT_OPTIONS = [
  * and free quantity in the part's unit, the rate before and with GST (typing one works out the other), the discount in
  * % or ₹, the GST rate, and the line's amount. SEZ with LUT charges no GST, so each line shows 0%.
  */
-export function ItemsSection({ lines, onChange, supplyType, problem, hideTitle, back = 'Quotation', applyPart = withPart, indent }: {
+export function ItemsSection({ lines, onChange, supplyType, problem, hideTitle, back = 'Quotation', applyPart = withPart, indent, tick = DEFAULT_TICK }: {
   lines: FormLine[]; onChange: (lines: FormLine[]) => void; supplyType: string; problem: { key: string; message: string } | null;
   /** The form shows its own "Items" header (a folding section): no title here. */
   hideTitle?: boolean;
@@ -47,6 +49,8 @@ export function ItemsSection({ lines, onChange, supplyType, problem, hideTitle, 
   applyPart?: (line: FormLine, part: Part, fallbackRate: number) => FormLine;
   /** An Indent's lines: quantity and an estimated rate only (no GST, discount or free quantity). */
   indent?: boolean;
+  /** What the tick on a source line says (a GRN's lines: received in this GRN; a Sales Order's: taken from the Quotation). */
+  tick?: { on: string; off: string };
 }) {
   const styles = useThemed(makeStyles);
   const colors = useColors();
@@ -102,7 +106,7 @@ export function ItemsSection({ lines, onChange, supplyType, problem, hideTitle, 
                       onPress={() => update(line.key, (l) => ({ ...l, selected: !l.selected }))}
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: line.selected }}
-                      accessibilityLabel={line.selected ? 'Received in this GRN' : 'Not received now (stays open on the order)'}
+                      accessibilityLabel={line.selected ? tick.on : tick.off}
                       hitSlop={6}
                       style={styles.foldTick}
                     >
@@ -134,7 +138,7 @@ export function ItemsSection({ lines, onChange, supplyType, problem, hideTitle, 
                     onPress={() => update(line.key, (l) => ({ ...l, selected: !l.selected }))}
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked: line.selected }}
-                    accessibilityLabel={line.selected ? 'Received in this GRN' : 'Not received now (stays open on the order)'}
+                    accessibilityLabel={line.selected ? tick.on : tick.off}
                     style={styles.tick}
                   >
                     <Ionicons name={line.selected ? 'checkbox' : 'square-outline'} size={26} color={line.selected ? colors.brandText : colors.muted} />
@@ -191,6 +195,7 @@ export function ItemsSection({ lines, onChange, supplyType, problem, hideTitle, 
                     keyboardType="decimal-pad"
                     suffix={line.uom || 'UOM'}
                   />
+                  {line.maxQty !== undefined ? <Text style={styles.small}>{`Up to ${line.maxQty} left`}</Text> : null}
                   {/* Drafts holding this order line: "1 on draft GRN-22" */}
                   {line.heldBy?.map((h) => (
                     <Text key={h.number} style={[styles.small, { color: colors.warnText }]}>{QUANTITY_TEXT.heldBy(h.qty, h.number)}</Text>

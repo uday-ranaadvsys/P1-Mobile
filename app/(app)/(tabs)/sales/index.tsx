@@ -18,7 +18,7 @@ type Row = {
 /** The web's Sales menu, in its order, each row only for those who may open it. A screen not built yet opens "Coming soon". */
 const ROWS: Row[] = [
   { title: 'Quotations', icon: 'document-text-outline', permission: PERMISSIONS.QUOTATIONS.READ, href: '/sales/quotations' },
-  { title: 'Sales Orders', icon: 'cart-outline', permission: PERMISSIONS.SALES_ORDERS.READ },
+  { title: 'Sales Orders', icon: 'cart-outline', permission: PERMISSIONS.SALES_ORDERS.READ, href: '/sales/sales-orders' },
   { title: 'Proforma Invoices', icon: 'reader-outline', permission: PERMISSIONS.PROFORMA_INVOICES.READ },
   { title: `${DOCUMENT_NAMES.DELIVERY_CHALLAN}s`, icon: 'car-outline', permission: PERMISSIONS.DELIVERY_CHALLANS.READ },
   { title: 'Invoices', icon: 'receipt-outline', permission: PERMISSIONS.INVOICES.READ },

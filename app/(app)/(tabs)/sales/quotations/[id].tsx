@@ -169,6 +169,11 @@ export default function QuotationDetail() {
           <Button title="Edit" onPress={() => router.push({ pathname: '/sales/quotations/edit', params: { id: q.id } })} />
         ) : null}
 
+        {/* Approved or accepted, with lines not yet in a Sales Order: make the order from it (the web's Convert). */}
+        {convertible && can(PERMISSIONS.SALES_ORDERS.CREATE) ? (
+          <Button title="Create Sales Order" onPress={() => router.push({ pathname: '/sales/sales-orders/edit', params: { fromQuotation: q.id } })} />
+        ) : null}
+
         {q.status === QUOTATION_STATUS.PENDING_APPROVAL && canApprove ? (
           <Button
             title="Review"

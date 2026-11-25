@@ -111,6 +111,9 @@ export type FormLine = {
   heldBy?: { qty: number; number: string }[];
   /** Purchase lines only: the Purchase Indent shares a saved line holds, kept as they are when it is edited. */
   indentRef?: string | null;
+  /** Sales Order lines made from a Quotation: the quotation line it is, and how much of it is left to order. */
+  quotationItemId?: string | null;
+  maxQty?: number;
   indentAllocations?: { indentItemId: string; allocatedQty: number }[] | null;
 };
 
