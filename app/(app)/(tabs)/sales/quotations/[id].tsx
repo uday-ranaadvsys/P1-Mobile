@@ -173,6 +173,9 @@ export default function QuotationDetail() {
         {convertible && can(PERMISSIONS.SALES_ORDERS.CREATE) ? (
           <Button title="Create Sales Order" onPress={() => router.push({ pathname: '/sales/sales-orders/edit', params: { fromQuotation: q.id } })} />
         ) : null}
+        {convertible && can(PERMISSIONS.PROFORMA_INVOICES.CREATE) ? (
+          <Button title="Convert to Proforma Invoice" tone="secondary" onPress={() => router.push({ pathname: '/sales/proforma-invoices/edit', params: { fromQuotation: q.id } })} />
+        ) : null}
 
         {q.status === QUOTATION_STATUS.PENDING_APPROVAL && canApprove ? (
           <Button

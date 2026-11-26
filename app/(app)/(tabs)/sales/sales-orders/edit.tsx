@@ -30,7 +30,8 @@ import { DeductionCard, useDeductionSummary } from '@/features/tax/DeductionCard
 import { useDocumentDeductions } from '@/features/tax/useDocumentDeductions';
 import { checkCustomerPo, createSalesOrder, getSalesOrder, updateSalesOrder } from '@/features/sales-orders/api';
 import { HeaderSection } from '@/features/sales-orders/components/HeaderSection';
-import { buildPayload, formFromQuotation, formFromSalesOrder, headerErrors, lineProblem, newHeader, newLine, priced, type FormLine, type HeaderErrors, type SalesOrderHeader } from '@/features/sales-orders/form';
+import { getProforma } from '@/features/proforma-invoices/api';
+import { buildPayload, formFromProforma, formFromQuotation, formFromSalesOrder, headerErrors, lineProblem, newHeader, newLine, priced, type FormLine, type HeaderErrors, type SalesOrderHeader } from '@/features/sales-orders/form';
 import { personName } from '@/features/sales-orders/text';
 import { liveMadeFrom } from '@/features/sales-orders/useSalesOrderActions';
 import { notify } from '@/lib/notify';
@@ -54,11 +55,15 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * changes asks first.
  */
 export default function SalesOrderForm() {
-  const { id, duplicateFrom, fromQuotation } = useLocalSearchParams<{ id?: string; duplicateFrom?: string; fromQuotation?: string }>();
+  const { id, duplicateFrom, fromQuotation, fromProforma, proforma } = useLocalSearchParams<{ id?: string; duplicateFrom?: string; fromQuotation?: string; fromProforma?: string; proforma?: string }>();
   const editing = Boolean(id);
   const duplicating = !id && Boolean(duplicateFrom);
   const converting = !id && !duplicateFrom && Boolean(fromQuotation);
-  const sourceId = id ?? duplicateFrom ?? fromQuotation;
+  // Converting a Proforma: one made directly fills the form (`fromProforma`); one made from a Quotation comes with
+  // `fromQuotation` and `proforma`. Saving marks it Converted.
+  const fromProf = !id && !duplicateFrom && !fromQuotation && Boolean(fromProforma);
+  const proformaId = !id && !duplicateFrom ? fromProforma ?? proforma ?? null : null;
+  const sourceId = id ?? duplicateFrom ?? fromQuotation ?? fromProforma;
   const router = useRouter();
   // Only the part of the navigation object that is used (its own types do not include beforeRemove here).
   const navigation = useNavigation() as unknown as {
@@ -82,6 +87,8 @@ export default function SalesOrderForm() {
   const [banner, setBanner] = useState<string | null>(null);
   const [poClash, setPoClash] = useState<string | null>(null);
   /** From a Quotation: its number and how many of its lines are not offered (already ordered or rejected). */
+  /** Converting a Proforma made directly: its number, for the banner. */
+  const [proformaNumber, setProformaNumber] = useState<string | null>(null);
   const [madeFromQuotation, setMadeFromQuotation] = useState<{ number: string; skipped: number } | null>(null);
   // A new order is ready at once; one to edit, copy or convert once it has been read.
   const [ready, setReady] = useState(!sourceId);
@@ -95,9 +102,9 @@ export default function SalesOrderForm() {
 
   // ── The order being edited or copied, or the Quotation it is made from ──
   const source = useQuery({
-    queryKey: ['sales-order-form', converting ? 'quotation' : 'order', sourceId],
+    queryKey: ['sales-order-form', converting ? 'quotation' : fromProf ? 'proforma' : 'order', sourceId],
     queryFn: async () => {
-      const doc = converting ? await getQuotation(sourceId!) : await getSalesOrder(sourceId!);
+      const doc = converting ? await getQuotation(sourceId!) : fromProf ? await getProforma(sourceId!) : await getSalesOrder(sourceId!);
       // Its customer with its places (someone without Vendors: Read gets the party as the document has it).
       const party = doc.vendor?.id ? await getParty(doc.vendor.id).catch(() => doc.vendor as unknown as Party) : null;
       return { doc, party };
@@ -105,7 +112,7 @@ export default function SalesOrderForm() {
     enabled: Boolean(sourceId),
     gcTime: 0,
   });
-  const so = converting ? undefined : (source.data?.doc as Awaited<ReturnType<typeof getSalesOrder>> | undefined);
+  const so = converting || fromProf ? undefined : (source.data?.doc as Awaited<ReturnType<typeof getSalesOrder>> | undefined);
   const hydrated = useRef(false);
   useEffect(() => {
     if (!source.data || hydrated.current) return;
@@ -130,6 +137,18 @@ export default function SalesOrderForm() {
       setIsRoundOff(f.isRoundOff);
       setMadeFromQuotation({ number: q.quotationNumber, skipped: f.skipped });
       deductions.loadFrom(q as unknown as Record<string, unknown>); // its TCS comes with it
+      setReady(true);
+      return;
+    }
+    if (fromProf) {
+      const p = doc as Awaited<ReturnType<typeof getProforma>>;
+      const f = formFromProforma(p, party);
+      setHeader(f.header);
+      setLines(f.lines);
+      setExtraDiscount(f.extraDiscount);
+      setIsRoundOff(f.isRoundOff);
+      setProformaNumber(p.proformaNumber);
+      deductions.loadFrom(p as unknown as Record<string, unknown>); // its TCS comes with it
       setReady(true);
       return;
     }
@@ -160,7 +179,7 @@ export default function SalesOrderForm() {
   const returned = editing && so?.status === SO_STATUS.RETURNED;
   const madeFrom = editing && so ? liveMadeFrom(so) : [];
   // The customer stays when documents were made from the order, or it came from a Quotation / Proforma.
-  const customerLock = converting || (editing && Boolean(so?.quotationId || so?.proformaInvoiceId))
+  const customerLock = converting || fromProf || (editing && Boolean(so?.quotationId || so?.proformaInvoiceId))
     ? DOCUMENT_EDIT_TEXT.CUSTOMER_FROM_SOURCE
     : madeFrom.length
       ? DOCUMENT_EDIT_TEXT.partyLockedBy('customer', madeFrom)
@@ -254,6 +273,7 @@ export default function SalesOrderForm() {
         deductions: deductions.payload(),
         fallbackUom: SYSTEM_DEFAULTS.DEFAULT_UOM,
         quotationId: converting ? fromQuotation : undefined,
+        proformaInvoiceId: proformaId,
       });
       return editing ? updateSalesOrder(id!, body) : createSalesOrder(body);
     },
@@ -377,6 +397,7 @@ export default function SalesOrderForm() {
             body={`${lines.length} ${lines.length === 1 ? 'line' : 'lines'} with quantity left ${lines.length === 1 ? 'is' : 'are'} ticked. Untick a line to leave it on the Quotation, or lower its quantity to order part of it.${madeFromQuotation.skipped ? ` ${madeFromQuotation.skipped} already ordered or rejected: not shown.` : ''}`}
           />
         ) : null}
+        {proformaId ? <NoticeBanner title={`Converting Proforma${proformaNumber ? ` ${proformaNumber}` : ''}`} body="Once you save, the Proforma shows as Converted." /> : null}
         <ErrorBanner message={banner} />
 
         <HeaderSection

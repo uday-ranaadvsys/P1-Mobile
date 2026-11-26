@@ -6,6 +6,7 @@ import type { Party } from '@/features/parties/api';
 import { addDays, PRIMARY } from '@/features/parties/places';
 import type { CustomFieldDefinition, Quotation } from '@/features/quotations/api';
 import { customPayload, lineFromItem, newLine, shipToIdOf, usedLines, type FormLine } from '@/features/quotations/form';
+import type { Proforma } from '@/features/proforma-invoices/api';
 import type { SalesOrder } from './api';
 
 // The party's places, the lines and the money helpers are the Quotation form's (one set for every sales document).
@@ -145,6 +146,8 @@ export function buildPayload(input: {
   fallbackUom: string;
   /** Made from this Quotation (new orders only): it takes the lines' quantities. */
   quotationId?: string;
+  /** Converting this approved Proforma (new orders only): saving marks it Converted. */
+  proformaInvoiceId?: string | null;
 }) {
   const { header: h, fields } = input;
   const exempt = isZeroRatedSupply(h.supplyType);
@@ -184,6 +187,7 @@ export function buildPayload(input: {
     ...input.deductions,
     supplyType: h.supplyType,
     ...(input.quotationId && { quotationId: input.quotationId, quotationLineDecisions: decisions }),
+    ...(input.proformaInvoiceId && { proformaInvoiceId: input.proformaInvoiceId }),
     items: taken.map((l) => linePayload(l, exempt, input.fallbackUom)),
   };
 }
@@ -277,4 +281,30 @@ export function formFromQuotation(q: Quotation, party: Party | null) {
     extraDiscount: shown(Number(q.extraDiscount) || 0),
     isRoundOff: q.isRoundOff ?? true,
   };
+}
+
+/**
+ * A new order converting a Proforma made directly (the web's ?fromProforma=): its customer, places, Customer PO and
+ * date, supply type, notes, terms, round-off and TCS come along, and its lines as they are. Saving marks it Converted.
+ */
+export function formFromProforma(p: Proforma, party: Party | null) {
+  const fresh = newHeader();
+  const header: SalesOrderHeader = {
+    ...fresh,
+    party,
+    shipToId: shipToIdOf({ shippingAddressId: p.shippingAddressId, customFields: p.customFields ?? null }) ?? PRIMARY,
+    billingAddressId: p.billingAddressId ?? '',
+    billingLocationId: p.billingLocationId ?? '',
+    shippingLocationId: p.shippingLocationId ?? '',
+    customerPoNumber: p.customerPoNumber ?? '',
+    poDate: day(p.poDate) || fresh.poDate,
+    supplyType: p.supplyType || party?.supplyType || SUPPLY_TYPE.B2B,
+    projectName: p.projectName ?? '',
+    projectCode: p.projectCode ?? '',
+    clientName: p.clientName ?? '',
+    notes: p.notes ?? '',
+    terms: p.terms ?? '',
+  };
+  const lines = (p.items ?? []).map((it) => lineFromItem(it as never, false));
+  return { header, lines: lines.length ? lines : [newLine()], extraDiscount: shown(Number(p.extraDiscount) || 0), isRoundOff: p.isRoundOff ?? true };
 }

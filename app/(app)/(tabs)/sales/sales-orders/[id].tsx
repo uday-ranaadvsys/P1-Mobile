@@ -176,6 +176,7 @@ export default function SalesOrderDetail() {
 
         {/* Invoice, Outward DC and Inward DC are made from here once those screens are built. */}
         {billable && can(PERMISSIONS.INVOICES.CREATE) ? <Button title="Create Invoice" onPress={() => router.push({ pathname: '/sales/invoices/edit', params: { fromSo: q.id } })} /> : null}
+        {billable && can(PERMISSIONS.PROFORMA_INVOICES.CREATE) ? <Button title="Create Proforma" tone="secondary" onPress={() => router.push({ pathname: '/sales/proforma-invoices/edit', params: { fromSo: q.id } })} /> : null}
         {billable && can(PERMISSIONS.DELIVERY_CHALLANS.CREATE) ? <Button title={`Create ${DOCUMENT_NAMES[DOCUMENT_TYPE.DELIVERY_CHALLAN]}`} tone="secondary" onPress={() => router.push({ pathname: '/sales/delivery-challans/edit', params: { fromSo: q.id } })} /> : null}
         {billable && can(PERMISSIONS.INWARD_DCS.CREATE) ? <Button title={`Create ${DOCUMENT_NAMES[DOCUMENT_TYPE.INWARD_DC]}`} tone="secondary" onPress={() => comingSoon(`${DOCUMENT_NAMES[DOCUMENT_TYPE.INWARD_DC]}s`)} /> : null}
 

@@ -33,7 +33,29 @@ const NO_ACCOUNT = '';
  * reference, the supply type, the Sales Order it bills, the bank account printed on the PDF, the custom fields, and
  * the notes and terms. `onChange` takes the changed fields only.
  */
-export function HeaderSection({ value, onChange, errors, children, footer, customerLock, billingLocked, folds, itemsSummary, taxCard, taxSummary }: {
+/** What differs between the Invoice and the Proforma Invoice that share this form (the web's invoiceKinds.ts). */
+export type FormWords = {
+  documentType: string;
+  /** The document's name, for the part and party forms' back link. */
+  back: string;
+  dateLabel: string;
+  secondDateLabel: string;
+  /** A free-text Reference box: an invoice only. */
+  hasReference: boolean;
+  /** Where it was made from, shown read-only (a Sales Order or a Quotation). */
+  sourceLabel: string;
+};
+
+export const INVOICE_WORDS: FormWords = {
+  documentType: DOCUMENT_TYPE.INVOICE,
+  back: 'Invoice',
+  dateLabel: 'Invoice date',
+  secondDateLabel: 'Due date',
+  hasReference: true,
+  sourceLabel: 'Sales Order (made from)',
+};
+
+export function HeaderSection({ value, onChange, errors, children, footer, customerLock, billingLocked, folds, itemsSummary, taxCard, taxSummary, words = INVOICE_WORDS, source }: {
   value: InvoiceHeader; onChange: (patch: Partial<InvoiceHeader>) => void; errors: HeaderErrors; children?: ReactNode; footer?: ReactNode;
   /** Which sections are open; the Items' one-line summary while they are folded. */
   folds: Folds; itemsSummary: string;
@@ -44,11 +66,15 @@ export function HeaderSection({ value, onChange, errors, children, footer, custo
   customerLock?: string | null;
   /** Bill from is fixed once the invoice has its number (the number is that place's series). */
   billingLocked?: boolean;
+  /** The Invoice's words, or the Proforma's. */
+  words?: FormWords;
+  /** What it was made from when that is not a Sales Order (a Proforma made from a Quotation): its number. */
+  source?: string | null;
 }) {
   const hide = useHide();
   const colors = useColors();
   const { party } = value;
-  const { fields: customFields } = useCustomFieldDefs(DOCUMENT_TYPE.INVOICE);
+  const { fields: customFields } = useCustomFieldDefs(words.documentType);
 
   // ── The bank account printed on the PDF: the company's active ones; only the default is ever picked for you ──
   const company = useQuery({ queryKey: ['company'], queryFn: getCompany });
@@ -89,7 +115,7 @@ export function HeaderSection({ value, onChange, errors, children, footer, custo
         <PartyField
           label="Customer"
           kind={PARTY_TYPE.CUSTOMER}
-          back="Invoice"
+          back={words.back}
           party={party}
           error={errors.party}
           lock={customerLock}
@@ -118,11 +144,11 @@ export function HeaderSection({ value, onChange, errors, children, footer, custo
           <ReadOnlyField label="Ship to" text="Fills in after you pick a customer" empty />
         )}
 
-        {value.so ? <ReadOnlyField label="Sales Order (made from)" text={value.so.number} /> : null}
+        {value.so || source ? <ReadOnlyField label={value.so ? words.sourceLabel : 'Quotation (made from)'} text={value.so?.number ?? source ?? ''} /> : null}
 
-        <ScrollAnchor name="invoiceDate"><DateField label="Invoice date" required value={value.invoiceDate} onChange={(invoiceDate) => onChange({ invoiceDate })} error={errors.invoiceDate} /></ScrollAnchor>
+        <ScrollAnchor name="invoiceDate"><DateField label={words.dateLabel} required value={value.invoiceDate} onChange={(invoiceDate) => onChange({ invoiceDate })} error={errors.invoiceDate} /></ScrollAnchor>
         <DateField
-          label={days !== null ? `Due date · ${days === 1 ? '1 day' : `${days} days`}` : 'Due date'}
+          label={days !== null ? `${words.secondDateLabel} · ${days === 1 ? '1 day' : `${days} days`}` : words.secondDateLabel}
           value={value.dueDate}
           onChange={(dueDate) => onChange({ dueDate })}
           onClear={() => onChange({ dueDate: '' })}
@@ -130,7 +156,7 @@ export function HeaderSection({ value, onChange, errors, children, footer, custo
         <Field label="Payment terms" value={value.paymentTerms} onChangeText={(paymentTerms) => onChange({ paymentTerms })} placeholder="e.g. NET 30 Days / Immediate" maxLength={255} />
         <Field label="Customer PO" value={value.customerPoNumber} onChangeText={(customerPoNumber) => onChange({ customerPoNumber })} placeholder="e.g. PO-LT-2026-889" maxLength={100} />
         <DateField label="Customer PO date" value={value.poDate} onChange={(poDate) => onChange({ poDate })} onClear={() => onChange({ poDate: '' })} />
-        <Field label="Reference" value={value.reference} onChangeText={(reference) => onChange({ reference })} placeholder="e.g. the customer's DC numbers" maxLength={500} />
+        {words.hasReference ? <Field label="Reference" value={value.reference} onChangeText={(reference) => onChange({ reference })} placeholder="e.g. the customer's DC numbers" maxLength={500} /> : null}
         <PickerField label="Supply type" value={value.supplyType} options={SUPPLY_OPTIONS} onChange={(supplyType) => onChange({ supplyType })} />
 
         {accounts && accounts.length === 0 ? (
@@ -166,7 +192,7 @@ export function HeaderSection({ value, onChange, errors, children, footer, custo
 
       <NotesTermsSection
         fold={{ open: folds.open.notes, onToggle: () => folds.toggle('notes') }}
-        documentType={DOCUMENT_TYPE.INVOICE}
+        documentType={words.documentType}
         notes={value.notes}
         terms={value.terms}
         notesPlaceholder="Add a note for the customer"

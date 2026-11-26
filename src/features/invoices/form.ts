@@ -80,10 +80,10 @@ export function newHeader(): InvoiceHeader {
 const filledIn = (v: unknown) => v !== undefined && v !== null && v !== '';
 
 /** The web's checks on the header, in its words. `forApproval`: Submit / Approve asks for a different customer message. */
-export function headerErrors(h: InvoiceHeader, fields: CustomFieldDefinition[] = [], forApproval = false): HeaderErrors {
+export function headerErrors(h: InvoiceHeader, fields: CustomFieldDefinition[] = [], forApproval = false, doc = 'Invoice'): HeaderErrors {
   const errors: HeaderErrors = {};
-  if (!h.party) errors.party = forApproval ? 'Please select a Customer / Buyer before finalizing the Invoice.' : 'Please select a Customer to save this Invoice.';
-  if (!h.invoiceDate) errors.invoiceDate = 'Invoice Date is required';
+  if (!h.party) errors.party = forApproval ? `Please select a Customer / Buyer before finalizing the ${doc}.` : `Please select a Customer to save this ${doc}.`;
+  if (!h.invoiceDate) errors.invoiceDate = `${doc === 'Invoice' ? 'Invoice' : 'Proforma'} Date is required`;
   const custom: Record<string, string> = {};
   for (const f of fields) if (f.isRequired && f.fieldType !== 'checkbox' && !filledIn(h.customFields[f.fieldKey])) custom[f.fieldKey] = `${f.displayLabel} is required`;
   if (Object.keys(custom).length) errors.custom = custom;
@@ -99,9 +99,9 @@ const n = (text: string) => {
 export const billedLines = (lines: FormLine[]) => usedLines(lines).filter((l) => l.selected !== false);
 
 /** The web's checks on the lines, in its words: the first problem (a line key and the message), or none. */
-export function lineProblem(lines: FormLine[], forApproval: boolean): { key: string; message: string } | null {
+export function lineProblem(lines: FormLine[], forApproval: boolean, doc = 'Invoice'): { key: string; message: string } | null {
   const used = billedLines(lines);
-  if (used.length === 0) return { key: lines[0]?.key ?? '', message: forApproval ? 'Please specify at least one valid line item to issue this Invoice.' : 'Add at least one part from the Part Master.' };
+  if (used.length === 0) return { key: lines[0]?.key ?? '', message: forApproval ? `Please specify at least one valid line item to issue this ${doc}.` : 'Add at least one part from the Part Master.' };
   if (forApproval) {
     const noQty = used.find((l) => !(n(l.qty) > 0));
     if (noQty) return { key: noQty.key, message: `Quantity is mandatory. Please enter a valid quantity greater than 0 for "${noQty.partName}".` };
@@ -144,6 +144,8 @@ export function buildPayload(input: {
   deductions: Record<string, unknown>;
   /** An approved invoice edited to less than was received: what happens to the extra. */
   extraChoice?: string | null;
+  /** Converting this approved Proforma (new invoices only): saving marks it Converted. */
+  proformaInvoiceId?: string | null;
 }) {
   const { header: h } = input;
   const exempt = isZeroRatedSupply(h.supplyType);
@@ -178,6 +180,7 @@ export function buildPayload(input: {
     ...input.deductions,
     status: input.status,
     ...(input.extraChoice && { extraChoice: input.extraChoice }),
+    ...(input.proformaInvoiceId && { proformaInvoiceId: input.proformaInvoiceId }),
     customFields: customPayload(input.fields, h.customFields),
     items: billedLines(input.lines).map((l) => linePayload(l, exempt, SYSTEM_DEFAULTS.DEFAULT_UOM)),
   };

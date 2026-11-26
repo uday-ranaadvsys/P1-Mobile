@@ -22,6 +22,7 @@ import { SeriesBadge } from '@/features/documents/components/SeriesBadge';
 import { useCustomFieldDefs } from '@/features/documents/useCustomFieldDefs';
 import { useDocumentSeries } from '@/features/documents/useDocumentSeries';
 import { createInvoice, getInvoice, updateInvoice } from '@/features/invoices/api';
+import { asInvoice, getProforma } from '@/features/proforma-invoices/api';
 import { ExtraReceivedPanel } from '@/features/invoices/components/ExtraReceivedPanel';
 import { HeaderSection } from '@/features/invoices/components/HeaderSection';
 import { billedLines, buildPayload, formFromInvoice, formFromSalesOrder, headerErrors, lineProblem, newHeader, newLine, priced, type FormLine, type HeaderErrors, type InvoiceHeader } from '@/features/invoices/form';
@@ -52,11 +53,15 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * Billing more than the Sales Order has asks first ("Approve anyway"). Leaving with changes asks first.
  */
 export default function InvoiceForm() {
-  const { id, duplicateFrom, fromSo } = useLocalSearchParams<{ id?: string; duplicateFrom?: string; fromSo?: string }>();
+  const { id, duplicateFrom, fromSo, fromProforma, proforma } = useLocalSearchParams<{ id?: string; duplicateFrom?: string; fromSo?: string; fromProforma?: string; proforma?: string }>();
   const editing = Boolean(id);
   const duplicating = !id && Boolean(duplicateFrom);
   const fromOrder = !id && !duplicateFrom && Boolean(fromSo);
-  const sourceId = id ?? duplicateFrom ?? fromSo;
+  // Converting a Proforma: one made directly fills the form (`fromProforma`, its customer's PO kept); one made from a
+  // Sales Order comes with `fromSo` and `proforma`. Saving marks it Converted.
+  const fromProf = !id && !duplicateFrom && !fromSo && Boolean(fromProforma);
+  const proformaId = !id && !duplicateFrom ? fromProforma ?? proforma ?? null : null;
+  const sourceId = id ?? duplicateFrom ?? fromSo ?? fromProforma;
   const router = useRouter();
   // Only the part of the navigation object that is used (its own types do not include beforeRemove here).
   const navigation = useNavigation() as unknown as {
@@ -92,8 +97,13 @@ export default function InvoiceForm() {
 
   // ── The invoice being edited or copied (with its order, for the order's other open lines), or the order it bills ──
   const source = useQuery({
-    queryKey: ['invoice-form', fromOrder ? 'order' : 'invoice', sourceId],
+    queryKey: ['invoice-form', fromOrder ? 'order' : fromProf ? 'proforma' : 'invoice', sourceId],
     queryFn: async () => {
+      if (fromProf) {
+        const p = await getProforma(sourceId!);
+        const party = p.vendor?.id ? await getParty(p.vendor.id).catch(() => p.vendor as unknown as Party) : null;
+        return { so: null, inv: asInvoice(p), order: null, party };
+      }
       if (fromOrder) {
         const so = await getSalesOrder(sourceId!);
         const party = so.vendor?.id ? await getParty(so.vendor.id).catch(() => so.vendor as unknown as Party) : null;
@@ -136,7 +146,7 @@ export default function InvoiceForm() {
       router.back();
       return;
     }
-    const f = formFromInvoice(saved, party, duplicating, order);
+    const f = formFromInvoice(saved, party, duplicating || fromProf, order);
     setHeader(f.header);
     setLines(f.lines);
     setExtraDiscount(f.extraDiscount);
@@ -227,6 +237,7 @@ export default function InvoiceForm() {
         isRoundOff,
         deductions: deductions.payload(),
         extraChoice: extra > 0 ? extraChoice : null,
+        proformaInvoiceId: proformaId,
       });
       // More than ordered on a Sales Order line: asked first ("Approve anyway"); "Go back" saves nothing.
       return guardOverOrder((confirmOverOrder) => {
@@ -341,6 +352,7 @@ export default function InvoiceForm() {
         {fromOrder && header.so ? (
           <NoticeBanner title={`Made from Sales Order ${header.so.number}`} body="Every line is offered at what is left to bill. Untick a line to leave it on the order, or change its quantity." />
         ) : null}
+        {proformaId ? <NoticeBanner title={`Converting Proforma${fromProf && inv ? ` ${inv.invoiceNumber}` : ''}`} body="Once you save, the Proforma shows as Converted." /> : null}
         <ErrorBanner message={banner} />
 
         <HeaderSection
