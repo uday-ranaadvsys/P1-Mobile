@@ -108,7 +108,7 @@ export default function Review() {
     );
   }
 
-  const subtotal = doc.subtotal ?? doc.totalAmount;
+  const subtotal = doc.subtotal ?? doc.totalAmount ?? (doc.totalValue as number | string | null | undefined);
   const lines = doc.items ?? [];
   return (
     <SafeAreaView style={styles.root} edges={['bottom']}>

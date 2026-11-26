@@ -22,6 +22,7 @@ const ADDS = [
   { prefix: '/purchase/purchases', href: '/purchase/purchases/edit', permission: PERMISSIONS.PURCHASES.CREATE, label: 'New purchase' },
   { prefix: '/purchase/grns', href: '/purchase/grns/edit', permission: PERMISSIONS.GRNS.CREATE, label: 'New GRN' },
   { prefix: '/purchase/purchase-orders', href: '/purchase/purchase-orders/edit', permission: PERMISSIONS.PURCHASE_ORDERS.CREATE, label: 'New purchase order' },
+  { prefix: '/sales/delivery-challans', href: '/sales/delivery-challans/edit', permission: PERMISSIONS.DELIVERY_CHALLANS.CREATE, label: 'New outward DC' },
   { prefix: '/sales/sales-orders', href: '/sales/sales-orders/edit', permission: PERMISSIONS.SALES_ORDERS.CREATE, label: 'New sales order' },
   { prefix: '/sales/quotations', href: '/sales/quotations/edit', permission: PERMISSIONS.QUOTATIONS.CREATE, label: 'New quotation' },
   { prefix: '/more/parties', href: '/more/parties/edit', permission: PERMISSIONS.VENDORS.CREATE, label: 'New vendor or customer' },

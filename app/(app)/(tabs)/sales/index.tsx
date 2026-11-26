@@ -20,7 +20,7 @@ const ROWS: Row[] = [
   { title: 'Quotations', icon: 'document-text-outline', permission: PERMISSIONS.QUOTATIONS.READ, href: '/sales/quotations' },
   { title: 'Sales Orders', icon: 'cart-outline', permission: PERMISSIONS.SALES_ORDERS.READ, href: '/sales/sales-orders' },
   { title: 'Proforma Invoices', icon: 'reader-outline', permission: PERMISSIONS.PROFORMA_INVOICES.READ },
-  { title: `${DOCUMENT_NAMES.DELIVERY_CHALLAN}s`, icon: 'car-outline', permission: PERMISSIONS.DELIVERY_CHALLANS.READ },
+  { title: `${DOCUMENT_NAMES.DELIVERY_CHALLAN}s`, icon: 'car-outline', permission: PERMISSIONS.DELIVERY_CHALLANS.READ, href: '/sales/delivery-challans' },
   { title: 'Invoices', icon: 'receipt-outline', permission: PERMISSIONS.INVOICES.READ },
   { title: 'Credit Notes', icon: 'return-down-back-outline', permission: PERMISSIONS.CREDIT_NOTES.READ },
 ];
