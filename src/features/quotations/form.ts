@@ -113,6 +113,8 @@ export type FormLine = {
   indentRef?: string | null;
   /** Sales Order lines made from a Quotation: the quotation line it is, and how much of it is left to order. */
   quotationItemId?: string | null;
+  /** Invoice lines made from a Sales Order: the order line it bills. */
+  soItemId?: string | null;
   maxQty?: number;
   indentAllocations?: { indentItemId: string; allocatedQty: number }[] | null;
 };
