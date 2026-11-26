@@ -20,9 +20,10 @@ const ROWS: Row[] = [
   { title: 'Quotations', icon: 'document-text-outline', permission: PERMISSIONS.QUOTATIONS.READ, href: '/sales/quotations' },
   { title: 'Sales Orders', icon: 'cart-outline', permission: PERMISSIONS.SALES_ORDERS.READ, href: '/sales/sales-orders' },
   { title: 'Proforma Invoices', icon: 'reader-outline', permission: PERMISSIONS.PROFORMA_INVOICES.READ, href: '/sales/proforma-invoices' },
-  { title: `${DOCUMENT_NAMES.DELIVERY_CHALLAN}s`, icon: 'car-outline', permission: PERMISSIONS.DELIVERY_CHALLANS.READ, href: '/sales/delivery-challans' },
   { title: 'Invoices', icon: 'receipt-outline', permission: PERMISSIONS.INVOICES.READ, href: '/sales/invoices' },
   { title: 'Credit Notes', icon: 'return-down-back-outline', permission: PERMISSIONS.CREDIT_NOTES.READ, href: '/sales/credit-notes' },
+  { title: `${DOCUMENT_NAMES.INWARD_DC}s`, icon: 'archive-outline', permission: PERMISSIONS.INWARD_DCS.READ, href: '/sales/inward-dcs' },
+  { title: `${DOCUMENT_NAMES.DELIVERY_CHALLAN}s`, icon: 'car-outline', permission: PERMISSIONS.DELIVERY_CHALLANS.READ, href: '/sales/delivery-challans' },
 ];
 
 export default function Sales() {

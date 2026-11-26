@@ -68,7 +68,7 @@ type Envelope<T> = {
 export type Meta = { page: number; limit: number; total: number; totalPages: number; stats?: Record<string, number> } & Record<string, unknown>;
 
 /** Calls the API with the saved token and returns `data` and the server's `message` (if any). A 401 on a signed-in call signs the user out. */
-export async function apiWithMessage<T>(path: string, { method = 'GET', body, login = false }: Options = {}): Promise<{ data: T; message: string | null; meta: Meta | null }> {
+export async function apiWithMessage<T>(path: string, { method = 'GET', body, login = false }: Options = {}): Promise<{ data: T; message: string | null; meta: Meta | null; warnings: string[] }> {
   const token = hooks.getToken();
   let res: Response;
   // A server that does not answer must not leave the app waiting for ever (the splash screen would never go): give up after a while.
@@ -96,7 +96,8 @@ export async function apiWithMessage<T>(path: string, { method = 'GET', body, lo
     // Most errors are { error: { message } }; a few routes (the GSTIN lookup) answer with a plain { message }.
     throw new ApiError(res.status, json?.error?.code ?? 'ERROR', json?.error?.message ?? json?.message ?? UNREACHABLE, json?.error?.details);
   }
-  return { data: json.data as T, message: json.message ?? null, meta: metaOf(json) };
+  // A save may answer with warnings beside its message (never a refusal): e.g. the customer's challan number already used.
+  return { data: json.data as T, message: json.message ?? null, meta: metaOf(json), warnings: (json as { warnings?: string[] }).warnings ?? [] };
 }
 
 /**

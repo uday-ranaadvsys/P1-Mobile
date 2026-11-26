@@ -47,7 +47,6 @@ export default function SalesOrderDetail() {
   const fields = useQuery({ queryKey: ['custom-fields', DOCUMENT_TYPE.SALES_ORDER], queryFn: () => listCustomFields(DOCUMENT_TYPE.SALES_ORDER), retry: false });
   const canViewConfidential = can(PERMISSIONS.DOCUMENTS.VIEW_PRICING);
 
-  const comingSoon = (title: string) => router.push({ pathname: '/sales/soon', params: { title } });
 
   // Back from the review screen: show what it changed.
   useFocusEffect(useCallback(() => { void refetch(); }, [refetch]));
@@ -178,7 +177,7 @@ export default function SalesOrderDetail() {
         {billable && can(PERMISSIONS.INVOICES.CREATE) ? <Button title="Create Invoice" onPress={() => router.push({ pathname: '/sales/invoices/edit', params: { fromSo: q.id } })} /> : null}
         {billable && can(PERMISSIONS.PROFORMA_INVOICES.CREATE) ? <Button title="Create Proforma" tone="secondary" onPress={() => router.push({ pathname: '/sales/proforma-invoices/edit', params: { fromSo: q.id } })} /> : null}
         {billable && can(PERMISSIONS.DELIVERY_CHALLANS.CREATE) ? <Button title={`Create ${DOCUMENT_NAMES[DOCUMENT_TYPE.DELIVERY_CHALLAN]}`} tone="secondary" onPress={() => router.push({ pathname: '/sales/delivery-challans/edit', params: { fromSo: q.id } })} /> : null}
-        {billable && can(PERMISSIONS.INWARD_DCS.CREATE) ? <Button title={`Create ${DOCUMENT_NAMES[DOCUMENT_TYPE.INWARD_DC]}`} tone="secondary" onPress={() => comingSoon(`${DOCUMENT_NAMES[DOCUMENT_TYPE.INWARD_DC]}s`)} /> : null}
+        {billable && can(PERMISSIONS.INWARD_DCS.CREATE) ? <Button title={`Create ${DOCUMENT_NAMES[DOCUMENT_TYPE.INWARD_DC]}`} tone="secondary" onPress={() => router.push({ pathname: '/sales/inward-dcs/edit', params: { fromSo: q.id } })} /> : null}
 
         {q.status === SO_STATUS.PENDING_APPROVAL && canApprove ? (
           <Button
