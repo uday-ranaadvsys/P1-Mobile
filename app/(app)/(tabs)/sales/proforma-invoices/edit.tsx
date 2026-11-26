@@ -160,7 +160,7 @@ export default function ProformaForm() {
   const wasApproved = editingApproved || Boolean(editing && saved?.editedAt);
   const returned = editing && saved?.status === PROFORMA_STATUS.RETURNED;
   // The customer and what it was made from are fixed once it is made; one from a document takes that document's customer.
-  const customerLock = editing ? DOCUMENT_EDIT_TEXT.partyLocked('Proforma', 'customer') : fromQ || fromOrder ? DOCUMENT_EDIT_TEXT.CUSTOMER_FROM_SOURCE : null;
+  const customerLock = wasApproved ? DOCUMENT_EDIT_TEXT.partyLocked('Proforma', 'customer') : fromQ || fromOrder ? 'Customer is locked to the originating Sales Order' : editing ? DOCUMENT_EDIT_TEXT.partyLocked('Proforma', 'customer') : null;
   // A numbered Proforma keeps its number and series; a new one or a draft picks its series.
   const numbered = editing && Boolean(saved) && !isDraftNumber(saved!.proformaNumber);
 

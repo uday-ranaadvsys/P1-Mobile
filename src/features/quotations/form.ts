@@ -116,6 +116,8 @@ export type FormLine = {
   /** Invoice lines made from a Sales Order: the order line it bills. */
   soItemId?: string | null;
   maxQty?: number;
+  /** The customer declined this Quotation line: it is marked rejected on the Quotation (a Sales Order made from it). */
+  rejected?: boolean;
   indentAllocations?: { indentItemId: string; allocatedQty: number }[] | null;
 };
 

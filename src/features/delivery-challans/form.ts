@@ -1,4 +1,5 @@
 import { DC_TYPE, SYSTEM_DEFAULTS } from 'floman-shared/constants';
+import { roundQty } from 'floman-shared/quantity';
 import { toISODate } from '@/components/DateField';
 import type { Part } from '@/features/parts/api';
 import type { Party } from '@/features/parties/api';
@@ -152,6 +153,22 @@ export const withPart = (line: DcLine, part: Part): DcLine => ({
   hsn: (part as { hsn?: string | null }).hsn ?? line.hsn,
   rate: shown(Number(part.sellingPriceWithoutTax) || 0),
 });
+
+/** Packs to pieces (e.g. 1 box = 10 pcs): how many in one, or 1 when none is typed. */
+const factorOf = (convertedUnit: string) => (Number(convertedUnit) > 0 ? Number(convertedUnit) : 1);
+
+/** The line's total quantity: its quantity, times how many in one when it is converted (2 decimals, as the server). */
+export const totalQty = (l: Pick<DcLine, 'qty' | 'isConverted' | 'convertedUnit'>) => (l.isConverted ? roundQty(n(l.qty) * factorOf(l.convertedUnit)) : n(l.qty));
+
+/** The web's remark for a converted line: "10 BOX X 12 = 120". */
+export const conversionRemark = (l: Pick<DcLine, 'qty' | 'uom' | 'convertedUnit'>) => {
+  const f = factorOf(l.convertedUnit);
+  const q = n(l.qty);
+  return `${q}${l.uom.trim() ? ` ${l.uom.trim()}` : ''} X ${f} = ${roundQty(q * f)}`;
+};
+
+/** A remark the conversion wrote (the web clears it when the conversion is taken off). */
+export const isConversionRemark = (remark: string) => remark.includes('X') && remark.includes('=');
 
 /** What a line comes to before GST: quantity times rate. */
 export const lineAmount = (l: Pick<DcLine, 'qty' | 'rate'>) => Math.round(n(l.qty) * n(l.rate) * 100) / 100;

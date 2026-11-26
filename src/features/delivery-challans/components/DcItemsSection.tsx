@@ -18,7 +18,7 @@ import { PartSheet } from '@/features/quotations/components/PartSheet';
 import { formatMoney } from '@/lib/format';
 import { useHide } from '@/lib/privacy';
 import { spacing, type, useColors, useThemed, type Colors } from '@/theme';
-import { lineAmount, newLine, withPart, type DcLine } from '../form';
+import { conversionRemark, isConversionRemark, lineAmount, newLine, totalQty, withPart, type DcLine } from '../form';
 
 /** Digits and one point only, as typed ("12.5"). */
 const decimal = (text: string) => text.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
@@ -81,7 +81,7 @@ export function DcItemsSection({ lines, onChange, problem }: {
                     <Field
                       label="Qty"
                       value={line.qty}
-                      onChangeText={(v) => qtyTextAllowed(v) && update(line.key, (l) => ({ ...l, qty: v }))}
+                      onChangeText={(v) => qtyTextAllowed(v) && update(line.key, (l) => ({ ...l, qty: v, ...(l.isConverted && { remarks: conversionRemark({ ...l, qty: v }) }) }))}
                       placeholder="0"
                       keyboardType="decimal-pad"
                       suffix={line.uom || 'UOM'}
@@ -96,6 +96,48 @@ export function DcItemsSection({ lines, onChange, problem }: {
                     <Field label="Rate" prefix="₹" value={line.rate} onChangeText={(v) => update(line.key, (l) => ({ ...l, rate: decimal(v) }))} placeholder="0.00" keyboardType="decimal-pad" />
                   </View>
                 </View>
+
+                {/* Packs to pieces (e.g. 1 box = 10 pcs): the web's Convert column. */}
+                {line.isConverted ? (
+                  <View style={{ gap: spacing.xs }}>
+                    <View style={styles.pair}>
+                      <View style={{ flex: 1 }}>
+                        <Field
+                          label="How many in one"
+                          prefix="×"
+                          value={line.convertedUnit}
+                          onChangeText={(v) => qtyTextAllowed(v) && update(line.key, (l) => ({ ...l, convertedUnit: v, remarks: conversionRemark({ ...l, convertedUnit: v }) }))}
+                          placeholder="e.g. 10"
+                          keyboardType="decimal-pad"
+                        />
+                      </View>
+                      <View style={{ flex: 1, justifyContent: 'flex-end', paddingBottom: spacing.sm }}>
+                        <Text style={styles.small}>Total qty</Text>
+                        <Text style={styles.amountTotal}>{totalQty(line)}</Text>
+                      </View>
+                    </View>
+                    <Pressable
+                      onPress={() => update(line.key, (l) => ({ ...l, isConverted: false, convertedUnit: '', remarks: isConversionRemark(l.remarks) ? '' : l.remarks }))}
+                      accessibilityRole="button"
+                      accessibilityLabel="Remove the conversion"
+                      style={styles.textButton}
+                    >
+                      <Text style={[styles.textButtonText, { color: colors.danger }]}>Remove the conversion</Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  <Pressable
+                    onPress={() => update(line.key, (l) => {
+                      const convertedUnit = Number(l.convertedUnit) > 0 ? l.convertedUnit : '1';
+                      return { ...l, isConverted: true, convertedUnit, remarks: conversionRemark({ ...l, convertedUnit }) };
+                    })}
+                    accessibilityRole="button"
+                    accessibilityHint="Packs to pieces, e.g. 1 box = 10 pcs"
+                    style={styles.textButton}
+                  >
+                    <Text style={[styles.textButtonText, { color: colors.brandText }]}>Convert (packs to pieces)</Text>
+                  </Pressable>
+                )}
 
                 <Field label="Remarks" value={line.remarks} onChangeText={(remarks) => update(line.key, (l) => ({ ...l, remarks }))} placeholder="Anything to note for this item" multiline autoCapitalize="sentences" />
 

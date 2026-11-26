@@ -58,6 +58,10 @@ export type Grn = {
   roundOffAmount?: number | string | null;
   grandTotal: number | string;
   paidAmount?: number | string | null;
+  /** TDS taken on its payments (counts as paid). */
+  tdsAmount?: number | string | null;
+  /** The payments that settle it, latest first (only on its detail): what an edit to less than paid takes back. */
+  receivedPayments?: import('floman-shared/payments').ReceivedPayment[];
   balanceAmount?: number | string | null;
   tcsRate?: number | string | null;
   tcsAmount?: number | string | null;

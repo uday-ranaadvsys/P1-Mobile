@@ -39,7 +39,7 @@ const DISCOUNT_OPTIONS = [
  * and free quantity in the part's unit, the rate before and with GST (typing one works out the other), the discount in
  * % or ₹, the GST rate, and the line's amount. SEZ with LUT charges no GST, so each line shows 0%.
  */
-export function ItemsSection({ lines, onChange, supplyType, problem, hideTitle, back = 'Quotation', applyPart = withPart, indent, tick = DEFAULT_TICK }: {
+export function ItemsSection({ lines, onChange, supplyType, problem, hideTitle, back = 'Quotation', applyPart = withPart, indent, tick = DEFAULT_TICK, declinable }: {
   lines: FormLine[]; onChange: (lines: FormLine[]) => void; supplyType: string; problem: { key: string; message: string } | null;
   /** The form shows its own "Items" header (a folding section): no title here. */
   hideTitle?: boolean;
@@ -51,6 +51,8 @@ export function ItemsSection({ lines, onChange, supplyType, problem, hideTitle, 
   indent?: boolean;
   /** What the tick on a source line says (a GRN's lines: received in this GRN; a Sales Order's: taken from the Quotation). */
   tick?: { on: string; off: string };
+  /** A Sales Order made from a Quotation: a line can be marked "customer declined" instead of deleted (the web's ⊘ / Undo). */
+  declinable?: boolean;
 }) {
   const styles = useThemed(makeStyles);
   const colors = useColors();
@@ -103,7 +105,7 @@ export function ItemsSection({ lines, onChange, supplyType, problem, hideTitle, 
                 <View style={[styles.foldRow, line.selected === false && { opacity: 0.45 }]}>
                   {line.selected !== undefined ? (
                     <Pressable
-                      onPress={() => update(line.key, (l) => ({ ...l, selected: !l.selected }))}
+                      onPress={() => update(line.key, (l) => ({ ...l, selected: !l.selected, rejected: false }))}
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: line.selected }}
                       accessibilityLabel={line.selected ? tick.on : tick.off}
@@ -135,17 +137,17 @@ export function ItemsSection({ lines, onChange, supplyType, problem, hideTitle, 
                 {line.selected !== undefined ? (
                   // A line of the order this GRN receives against: ticked = received in this one; unticked = stays open on the order.
                   <Pressable
-                    onPress={() => update(line.key, (l) => ({ ...l, selected: !l.selected }))}
+                    onPress={() => update(line.key, (l) => ({ ...l, selected: !l.selected, rejected: false }))}
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked: line.selected }}
                     accessibilityLabel={line.selected ? tick.on : tick.off}
                     style={styles.tick}
                   >
                     <Ionicons name={line.selected ? 'checkbox' : 'square-outline'} size={26} color={line.selected ? colors.brandText : colors.muted} />
-                    <Text style={styles.lineTitle}>Item {index + 1}</Text>
+                    <Text style={styles.lineTitle}>Item {index + 1}{line.rejected ? ' · Declined' : ''}</Text>
                   </Pressable>
                 ) : (
-                  <Text style={styles.lineTitle}>Item {index + 1}</Text>
+                  <Text style={styles.lineTitle}>Item {index + 1}{line.rejected ? ' · Declined' : ''}</Text>
                 )}
                 <View style={styles.lineActions}>
                   {finished(line) ? (
@@ -304,6 +306,19 @@ export function ItemsSection({ lines, onChange, supplyType, problem, hideTitle, 
                 ) : (
                   <View />
                 )}
+                {declinable && line.quotationItemId ? (
+                  // Made from a Quotation: the customer declined it (marked rejected on the Quotation), or Undo.
+                  <Pressable
+                    onPress={() => update(line.key, (l) => ({ ...l, rejected: !l.rejected, selected: Boolean(l.rejected) }))}
+                    accessibilityRole="button"
+                    accessibilityLabel={line.rejected ? 'Undo: the customer did not decline it' : 'Customer declined this item (marked rejected on the Quotation)'}
+                    hitSlop={8}
+                    style={styles.declineButton}
+                  >
+                    {line.rejected ? null : <Ionicons name="ban-outline" size={18} color={colors.danger} />}
+                    <Text style={[styles.textButtonText, { color: line.rejected ? colors.ink : colors.danger }]}>{line.rejected ? 'Undo' : 'Customer declined'}</Text>
+                  </Pressable>
+                ) : (
                 <Pressable
                   onPress={() => onChange(lines.filter((l) => l.key !== line.key))}
                   disabled={lines.length <= 1}
@@ -314,6 +329,7 @@ export function ItemsSection({ lines, onChange, supplyType, problem, hideTitle, 
                 >
                   <Ionicons name="trash-outline" size={22} color={colors.danger} />
                 </Pressable>
+                )}
               </View>
             </FormCard>
             </View>
@@ -372,6 +388,7 @@ const makeStyles = (c: Colors) =>
     textButton: { minHeight: 44, justifyContent: 'center' },
     textButtonText: { ...type.subhead, fontWeight: '600' },
     iconButton: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
+    declineButton: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 44 },
     label: { ...type.subhead, fontWeight: '600', color: c.ink },
     labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
     body: { ...type.body, color: c.ink },

@@ -21,6 +21,8 @@ export type DocumentLine = {
   discountType: string;
   taxRate: number | string;
   totalAmount: number | string;
+  /** What the approver said about this line (the kinds that take line remarks). */
+  approverRemarks?: string | null;
 };
 
 /** A document (GET <base>/:id): the fields every kind shares. Money arrives as text ("1180.00"). */

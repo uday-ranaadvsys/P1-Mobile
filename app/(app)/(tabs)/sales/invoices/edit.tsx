@@ -23,7 +23,7 @@ import { useCustomFieldDefs } from '@/features/documents/useCustomFieldDefs';
 import { useDocumentSeries } from '@/features/documents/useDocumentSeries';
 import { createInvoice, getInvoice, updateInvoice } from '@/features/invoices/api';
 import { asInvoice, getProforma } from '@/features/proforma-invoices/api';
-import { ExtraReceivedPanel } from '@/features/invoices/components/ExtraReceivedPanel';
+import { ExtraPaidPanel } from '@/features/documents/components/ExtraPaidPanel';
 import { HeaderSection } from '@/features/invoices/components/HeaderSection';
 import { billedLines, buildPayload, formFromInvoice, formFromSalesOrder, headerErrors, lineProblem, newHeader, newLine, priced, type FormLine, type HeaderErrors, type InvoiceHeader } from '@/features/invoices/form';
 import { money, personName } from '@/features/invoices/text';
@@ -160,8 +160,8 @@ export default function InvoiceForm() {
   const editingApproved = editing && inv?.status === INVOICE_STATUS.APPROVED;
   const wasApproved = editingApproved || Boolean(editing && inv?.editedAt);
   const returned = editing && inv?.status === INVOICE_STATUS.RETURNED;
-  // An approved invoice's customer can't change.
-  const customerLock = wasApproved ? EDIT_APPROVED_TEXT.PARTY_LOCKED : null;
+  // An approved invoice's customer can't change; one made from a Sales Order keeps the order's (the web's words).
+  const customerLock = wasApproved ? EDIT_APPROVED_TEXT.PARTY_LOCKED : fromOrder ? 'Customer is locked to the originating Sales Order' : null;
   // A numbered invoice keeps its number and series; a new one or a draft picks its series.
   const numbered = editing && Boolean(inv) && !isDraftNumber(inv!.invoiceNumber);
 
@@ -384,7 +384,10 @@ export default function InvoiceForm() {
         </HeaderSection>
 
         {extra > 0 ? (
-          <ExtraReceivedPanel
+          <ExtraPaidPanel
+            text={EDIT_APPROVED_TEXT}
+            noteChoice={EDIT_EXTRA_CHOICE.CREDIT_NOTE}
+            noteHint="Credit Notes are on the web for now."
             received={amount(receivedSoFar)}
             total={amount(totals.netDue)}
             extra={extra}

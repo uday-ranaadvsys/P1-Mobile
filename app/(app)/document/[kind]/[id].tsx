@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { OVER_ORDER_CODE, QUANTITY_TEXT, TODAY_GROUP } from 'floman-shared/constants';
-import { DOCUMENT_NAMES, type DocumentType } from 'floman-shared/documentTypes';
-import { useLayoutEffect, useState } from 'react';
+import { DOCUMENT_NAMES, DOCUMENT_TYPE, type DocumentType } from 'floman-shared/documentTypes';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -10,6 +10,7 @@ import { getDocument, type DocumentLine } from '@/features/documents/api';
 import { approveDocument, returnDocument, type OverOrderDetails } from '@/features/approvals/api';
 import { ApiError } from '@/api/client';
 import { Button } from '@/components/Button';
+import { Field } from '@/components/Field';
 import { Centered } from '@/components/Screen';
 import { ErrorText } from '@/components/Text';
 import { ReturnSheet } from '@/features/approvals/components/ReturnSheet';
@@ -20,6 +21,15 @@ import { since } from '@/features/today/text';
 import { spacing, useColors, useThemed, type Colors } from '@/theme';
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** The kinds whose approver can write a remark on each line, and an overall remark when approving (the web's approval windows). */
+const LINE_REMARK_KINDS: string[] = [DOCUMENT_TYPE.QUOTATION, DOCUMENT_TYPE.SALES_ORDER, DOCUMENT_TYPE.PURCHASE_ORDER, DOCUMENT_TYPE.PURCHASE, DOCUMENT_TYPE.GRN];
+
+/** Only the remarks with something written (the web sends nothing for an empty one). */
+const written = (remarks: Record<string, string>) => {
+  const kept = Object.fromEntries(Object.entries(remarks).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
+  return Object.keys(kept).length ? kept : undefined;
+};
 
 /**
  * Review a document and approve it or send it back. The buttons show when it was opened from
@@ -40,6 +50,9 @@ export default function Review() {
   const [busy, setBusy] = useState<'approve' | 'return' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [returning, setReturning] = useState(false);
+  const lineRemarks = canDecide && LINE_REMARK_KINDS.includes(p.kind);
+  const [overall, setOverall] = useState('');
+  const [itemRemarks, setItemRemarks] = useState<Record<string, string>>({});
 
   useLayoutEffect(() => {
     navigation.setOptions({ title: [label, p.number].filter(Boolean).join(' ') });
@@ -49,6 +62,14 @@ export default function Review() {
     queryKey: ['document', p.kind, p.id],
     queryFn: () => getDocument(p.kind, p.id),
   });
+
+  // What the approver said before (a returned and resubmitted document): it starts there, as on the web.
+  useEffect(() => {
+    if (!doc || !lineRemarks) return;
+    setOverall(doc.approvalRemarks ?? '');
+    setItemRemarks(Object.fromEntries((doc.items ?? []).filter((l) => l.approverRemarks).map((l) => [l.id, l.approverRemarks as string])));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc?.id]);
 
   /** The lists change when a document is decided: refresh them, tell the user, go back. */
   function finished(message: string | null) {
@@ -63,7 +84,8 @@ export default function Review() {
     setBusy('approve');
     setError(null);
     try {
-      finished((await approveDocument(p.kind, p.id, confirmOverOrder)).message);
+      const said = lineRemarks ? { remarks: overall.trim() || undefined, itemRemarks: written(itemRemarks) } : {};
+      finished((await approveDocument(p.kind, p.id, confirmOverOrder, said)).message);
     } catch (e) {
       if (e instanceof ApiError && e.code === OVER_ORDER_CODE) {
         // More than ordered: show the lines, and send again if the user says "Approve anyway".
@@ -88,7 +110,7 @@ export default function Review() {
     setBusy('return');
     setError(null);
     try {
-      const { message } = await returnDocument(p.kind, p.id, remarks);
+      const { message } = await returnDocument(p.kind, p.id, remarks, lineRemarks ? written(itemRemarks) : undefined);
       setReturning(false);
       finished(message);
     } catch (e) {
@@ -132,7 +154,14 @@ export default function Review() {
 
         <View style={[styles.card, { padding: 0, overflow: 'hidden' }]}>
           <Text style={[styles.heading, styles.pad]}>Items</Text>
-          {lines.map((line) => <Line key={line.id} line={line} />)}
+          {lines.map((line) => (
+            <Line
+              key={line.id}
+              line={line}
+              remark={lineRemarks ? itemRemarks[line.id] ?? '' : undefined}
+              onRemark={(text) => setItemRemarks((r) => ({ ...r, [line.id]: text }))}
+            />
+          ))}
           {lines.length === 0 ? <Text style={[styles.small, styles.pad]}>No items.</Text> : null}
         </View>
 
@@ -141,6 +170,13 @@ export default function Review() {
           {doc.taxAmount != null ? <TotalRow label="GST" value={doc.taxAmount} /> : null}
           {doc.grandTotal != null ? <TotalRow label="Total" value={doc.grandTotal} strong /> : null}
         </View>
+
+        {/* An overall remark: optional on Approve; Return asks for one. */}
+        {lineRemarks ? (
+          <View style={styles.card}>
+            <Field label="Overall approver remarks" value={overall} onChangeText={setOverall} placeholder="Optional when approving" multiline autoCapitalize="sentences" />
+          </View>
+        ) : null}
 
         {doc.notes ? <TextCard title="Notes" text={doc.notes} /> : null}
         {doc.terms ? <TextCard title="Terms" text={doc.terms} /> : null}
@@ -169,13 +205,14 @@ export default function Review() {
         busy={busy === 'return'}
         error={error}
         onClose={() => setReturning(false)}
+        initial={lineRemarks ? overall : undefined}
         onSend={(remarks) => void sendBack(remarks)}
       />
     </SafeAreaView>
   );
 }
 
-function Line({ line }: { line: DocumentLine }) {
+function Line({ line, remark, onRemark }: { line: DocumentLine; remark?: string; onRemark?: (text: string) => void }) {
   const styles = useThemed(makeStyles);
   const hide = useHide();
   const money = (v: number | string) => (hide.hidden ? hide.rupees(0) : formatMoney(v));
@@ -188,6 +225,8 @@ function Line({ line }: { line: DocumentLine }) {
         <Text style={styles.small}>
           {formatQty(line.qty)} {line.uom} × {money(line.unitPrice)}{discount} · GST {formatQty(line.taxRate)}%
         </Text>
+        {/* The approver's remark on this line (the kinds that take one). */}
+        {remark !== undefined && onRemark ? <Field label="Remark on this line" value={remark} onChangeText={onRemark} placeholder="Optional" autoCapitalize="sentences" /> : null}
       </View>
       <Text style={styles.lineTotal}>{money(line.totalAmount)}</Text>
     </View>

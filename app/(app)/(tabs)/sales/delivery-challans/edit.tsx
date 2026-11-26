@@ -126,7 +126,7 @@ export default function DeliveryChallanForm() {
   const returned = editing && dc?.status === DC_STATUS.RETURNED;
   // A numbered challan keeps its number and series; a new one or a draft picks its series.
   const numbered = editing && Boolean(dc) && !isDraftNumber(dc!.dcNumber);
-  const customerLock = wasSent && header.so ? DOCUMENT_EDIT_TEXT.partyLocked(NAME, 'customer') : null;
+  // The web's DC form doesn't lock the customer: the server refuses a change it can't take (returns, its Sales Order).
 
   // A place's own series: the default one is chosen when the list arrives (or Bill from changes).
   useEffect(() => {
@@ -331,7 +331,6 @@ export default function DeliveryChallanForm() {
           errors={errors}
           folds={folds}
           itemsSummary={itemsSummary}
-          customerLock={customerLock}
           billingLocked={numbered}
           onPickSalesOrder={(soId) => void pickSalesOrder(soId)}
           loadingSource={loadingSo}

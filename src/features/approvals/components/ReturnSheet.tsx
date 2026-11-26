@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { SheetModal } from '@/components/SheetModal';
 import { Text } from '@/components/AppText';
@@ -8,11 +8,18 @@ import { Field } from '@/components/Field';
 import { spacing, useThemed, type Colors } from '@/theme';
 
 /** Asks why a document goes back. The server checks the remarks (at least 2 characters) and says so if not. */
-export function ReturnSheet({ visible, title, busy, error, onClose, onSend }: {
-  visible: boolean; title: string; busy: boolean; error: string | null; onClose: () => void; onSend: (remarks: string) => void;
+export function ReturnSheet({ visible, title, busy, error, initial, onClose, onSend }: {
+  visible: boolean; title: string; busy: boolean; error: string | null;
+  /** What was already typed as the overall remark on the review screen: the sheet starts with it. */
+  initial?: string;
+  onClose: () => void; onSend: (remarks: string) => void;
 }) {
   const styles = useThemed(makeStyles);
   const [remarks, setRemarks] = useState('');
+  // Each time it opens it starts from the overall remark already typed (or empty).
+  useEffect(() => {
+    if (visible) setRemarks(initial ?? '');
+  }, [visible, initial]);
   return (
     <SheetModal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>

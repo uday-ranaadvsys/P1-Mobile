@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
-import { DEDUCTION_KIND_ORDER, DEDUCTION_SIDE, DOCUMENT_EDIT_TEXT, SYSTEM_DEFAULTS } from 'floman-shared/constants';
+import { DEDUCTION_KIND_ORDER, DEDUCTION_SIDE, DOCUMENT_EDIT_TEXT, EDIT_EXTRA_CHOICE, GRN_EDIT_TEXT, SYSTEM_DEFAULTS } from 'floman-shared/constants';
+import { extraReceived } from 'floman-shared/payments';
 import { isDraftNumber } from 'floman-shared/documentNumber';
 import { DOCUMENT_TYPE } from 'floman-shared/documentTypes';
 import { isUnregistered, SUPPLY_TYPE } from 'floman-shared/gst';
@@ -21,6 +22,7 @@ import { useSession } from '@/features/auth/session';
 import { createGrn, checkVendorBill, getGrn, updateGrn } from '@/features/grns/api';
 import { HeaderSection } from '@/features/grns/components/HeaderSection';
 import { buildPayload, formFromGrn, fromPurchase, fromPurchaseOrder, headerErrors, isOnGrn, lineProblem, newHeader, offeredLines, RECEIVE_AGAINST, type GrnHeader, type HeaderErrors, type ReceiveAgainst } from '@/features/grns/form';
+import { ExtraPaidPanel } from '@/features/documents/components/ExtraPaidPanel';
 import { SeriesBadge } from '@/features/documents/components/SeriesBadge';
 import { savedBillFrom, useBillAttachment } from '@/features/documents/useBillAttachment';
 import { useCustomFieldDefs } from '@/features/documents/useCustomFieldDefs';
@@ -37,7 +39,9 @@ import { newLine, priced, type FormLine } from '@/features/quotations/form';
 import { personName } from '@/features/quotations/text';
 import { DeductionCard, useDeductionSummary } from '@/features/tax/DeductionCard';
 import { useDocumentDeductions } from '@/features/tax/useDocumentDeductions';
+import { formatMoney } from '@/lib/format';
 import { notify } from '@/lib/notify';
+import { useHide } from '@/lib/privacy';
 import { guardOverOrder } from '@/lib/overOrder';
 import { spacing, useColors, useThemed, type Colors } from '@/theme';
 
@@ -45,7 +49,6 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** The server's code for an approved GRN paid for more than its corrected total (its money panel is on the web for now). */
 const EXTRA_RECEIVED = 'EXTRA_RECEIVED';
-const FINISH_ON_WEB = 'Finish this edit on the web for now.';
 
 /** A new form's one empty line. */
 const isBlank = (lines: FormLine[]) => lines.length === 1 && !lines[0]!.partName.trim() && !lines[0]!.qty.trim();
@@ -86,6 +89,8 @@ export default function GrnForm() {
   const [errors, setErrors] = useState<HeaderErrors>({});
   const [problem, setProblem] = useState<{ key: string; message: string } | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
+  const [extraChoice, setExtraChoice] = useState<string | null>(null);
+  const hide = useHide();
   const [billClash, setBillClash] = useState<string | null>(null);
   const [loadingSource, setLoadingSource] = useState(false);
   // A new blank form is ready at once; one to edit, copy or fill from an order is ready once it has been read.
@@ -164,6 +169,14 @@ export default function GrnForm() {
 
   const totals = documentTotalsWithDeductions(lines.filter(isOnGrn).map((l) => priced(l, false)), Number(extraDiscount) || 0, isRoundOff, deductions.picks, deductions.history);
   const itemsSummary = useItemsSummary(lines.filter((l) => isOnGrn(l) && l.partName.trim()).length, totals.grandTotal);
+
+  // ── An approved GRN edited to less than was paid: what happens to the extra (the web's choice, decided 2026-11-06) ──
+  const paidSoFar = wasApproved ? Math.round((Number(saved?.paidAmount || 0) + Number(saved?.tdsAmount || 0)) * 100) / 100 : 0;
+  const extra = wasApproved ? extraReceived(paidSoFar, totals.netDue) : 0;
+  useEffect(() => {
+    if (extra <= 0) setExtraChoice(null);
+  }, [extra]);
+  const amount = (v: number) => (hide.hidden ? hide.rupees(0) : formatMoney(v));
   const taxSummary = useDeductionSummary(deductions, totals.deductions);
 
   // ── The vendor's bill: is its number already on another Purchase or GRN that financial year? ──
@@ -323,7 +336,9 @@ export default function GrnForm() {
       });
       // More than ordered on an order / Purchase line is asked first ("Approve anyway"); "Go back" saves nothing.
       return guardOverOrder((confirmOverOrder) => {
-        const sent = confirmOverOrder ? { ...body, confirmOverOrder } : body;
+        // Paid more than it now comes to: what the user chose for the extra.
+        const chosen = extra > 0 && extraChoice ? { ...body, extraChoice } : body;
+        const sent = confirmOverOrder ? { ...chosen, confirmOverOrder } : chosen;
         return editing ? updateGrn(id!, sent) : createGrn(sent);
       });
     },
@@ -347,13 +362,19 @@ export default function GrnForm() {
       router.back();
     },
     onError: (e) => {
-      setBanner(e instanceof ApiError && e.code === EXTRA_RECEIVED ? `${e.message} ${FINISH_ON_WEB}` : message(e));
+      setBanner(e instanceof ApiError && e.code === EXTRA_RECEIVED ? GRN_EDIT_TEXT.CHOOSE_FIRST : message(e));
       form.toTop();
     },
   });
 
   // The web's checks, in its order; the server checks the rest (a number already used, a vendor made inactive).
   const submit = (status: string) => {
+    // Paid more than the corrected GRN: the choice above the save bar comes first ("Debit Note instead" never saves).
+    if (extra > 0 && (!extraChoice || extraChoice === EDIT_EXTRA_CHOICE.DEBIT_NOTE)) {
+      setBanner(GRN_EDIT_TEXT.CHOOSE_FIRST);
+      form.toTop();
+      return;
+    }
     const head = headerErrors(header, fields, billOptional);
     const clash = !header.purchase ? billClash : null;
     const active = lines.filter(isOnGrn);
@@ -481,6 +502,25 @@ export default function GrnForm() {
             applyPart={(line, part, fallbackRate) => ({ ...withPurchasePart(line, part, fallbackRate, unregistered), selected: line.selected, poItemId: line.poItemId, purchaseItemId: line.purchaseItemId, heldBy: line.heldBy })}
           />
         </HeaderSection>
+
+        {extra > 0 ? (
+          <ExtraPaidPanel
+            text={GRN_EDIT_TEXT}
+            noteChoice={EDIT_EXTRA_CHOICE.DEBIT_NOTE}
+            received={amount(paidSoFar)}
+            total={amount(totals.netDue)}
+            extra={extra}
+            format={amount}
+            payments={saved?.receivedPayments ?? []}
+            value={extraChoice}
+            onChange={setExtraChoice}
+            // Nothing here is saved: the Debit Note form opens on this GRN.
+            onOpenNote={() => {
+              leaving.current = true;
+              router.replace({ pathname: '/purchase/debit-notes/edit', params: { sourceId: id! } });
+            }}
+          />
+        ) : null}
       </ScrollView>
       </FormScrollProvider>
       <View style={styles.bar}>

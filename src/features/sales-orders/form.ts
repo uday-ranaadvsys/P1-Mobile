@@ -16,7 +16,7 @@ export { billingAddresses, defaultShipToId, deliveryAddresses, newLine, placeCho
  * What the Quotation's line decision says to the server (the web sends these words; they are not in shared/ yet).
  * A line taken in full is ACCEPT, taken for less than is left is PARTIAL.
  */
-const LINE_DECISION = { ACCEPT: 'ACCEPT', PARTIAL: 'PARTIAL' } as const;
+const LINE_DECISION = { ACCEPT: 'ACCEPT', PARTIAL: 'PARTIAL', REJECT: 'REJECT' } as const;
 
 /** A new order is due this many days from today (the web's default). */
 const DEFAULT_DUE_DAYS = 30;
@@ -154,12 +154,14 @@ export function buildPayload(input: {
   const text = (s: string) => s.trim() || undefined;
   const taken = usedLines(input.lines).filter((l) => l.selected !== false);
   // What each Quotation line gave: all of what was left (ACCEPT) or less (PARTIAL).
+  // A line the customer declined: REJECT (qty 0), marked rejected on the Quotation.
   const decisions = input.quotationId
-    ? Object.fromEntries(
-        taken
+    ? Object.fromEntries([
+        ...taken
           .filter((l) => l.quotationItemId)
           .map((l) => [l.quotationItemId as string, { action: l.maxQty !== undefined && n(l.qty) < l.maxQty ? LINE_DECISION.PARTIAL : LINE_DECISION.ACCEPT, qty: n(l.qty) }]),
-      )
+        ...input.lines.filter((l) => l.rejected && l.quotationItemId).map((l) => [l.quotationItemId as string, { action: LINE_DECISION.REJECT, qty: 0 }]),
+      ])
     : undefined;
   return {
     soNumber: input.number,

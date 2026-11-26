@@ -426,6 +426,7 @@ export default function SalesOrderForm() {
             problem={problem}
             back={NAME}
             tick={{ on: 'Taken from the Quotation', off: 'Left out (stays open on the Quotation)' }}
+            declinable={converting}
             hideTitle
           />
         </HeaderSection>
