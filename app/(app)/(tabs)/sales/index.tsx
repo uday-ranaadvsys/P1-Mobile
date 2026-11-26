@@ -22,7 +22,7 @@ const ROWS: Row[] = [
   { title: 'Proforma Invoices', icon: 'reader-outline', permission: PERMISSIONS.PROFORMA_INVOICES.READ, href: '/sales/proforma-invoices' },
   { title: `${DOCUMENT_NAMES.DELIVERY_CHALLAN}s`, icon: 'car-outline', permission: PERMISSIONS.DELIVERY_CHALLANS.READ, href: '/sales/delivery-challans' },
   { title: 'Invoices', icon: 'receipt-outline', permission: PERMISSIONS.INVOICES.READ, href: '/sales/invoices' },
-  { title: 'Credit Notes', icon: 'return-down-back-outline', permission: PERMISSIONS.CREDIT_NOTES.READ },
+  { title: 'Credit Notes', icon: 'return-down-back-outline', permission: PERMISSIONS.CREDIT_NOTES.READ, href: '/sales/credit-notes' },
 ];
 
 export default function Sales() {

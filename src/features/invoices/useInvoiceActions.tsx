@@ -133,6 +133,10 @@ export function useInvoiceActions(options: { onHistory?: (inv: Invoice) => void 
     }
     list.push({ label: 'Share PDF', onPress: () => void share(inv) });
     if (canReceive && takesPayment(inv)) list.push({ label: 'Receive', onPress: () => receive(inv) });
+    // Approved: a Credit Note can be raised against it (the web's takesCreditNote).
+    if (can(PERMISSIONS.CREDIT_NOTES.CREATE) && inv.status === INVOICE_STATUS.APPROVED) {
+      list.push({ label: 'Create Credit Note', onPress: () => router.push({ pathname: '/sales/credit-notes/edit', params: { sourceId: inv.id } }) });
+    }
     list.push({
       label: 'View history',
       onPress: () => (options.onHistory ? options.onHistory(inv) : router.push({ pathname: '/sales/invoices/[id]', params: { id: inv.id, tab: 'history' } })),

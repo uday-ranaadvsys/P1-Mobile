@@ -387,7 +387,11 @@ export default function InvoiceForm() {
           <ExtraPaidPanel
             text={EDIT_APPROVED_TEXT}
             noteChoice={EDIT_EXTRA_CHOICE.CREDIT_NOTE}
-            noteHint="Credit Notes are on the web for now."
+            // Nothing here is saved: the Credit Note form opens on this invoice.
+            onOpenNote={() => {
+              leaving.current = true;
+              router.replace({ pathname: '/sales/credit-notes/edit', params: { sourceId: id! } });
+            }}
             received={amount(receivedSoFar)}
             total={amount(totals.netDue)}
             extra={extra}

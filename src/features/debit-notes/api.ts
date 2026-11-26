@@ -17,6 +17,8 @@ export type DebitNoteSource = {
   status?: string;
   extraDiscount?: number | string | null;
   isRoundOff?: boolean | null;
+  /** An Invoice's bank account (a Credit Note starts with it); a GRN has none. */
+  bankAccountId?: string | null;
   /** Our location the GRN is billed to: the note is numbered by that location's series. */
   billingLocationId?: string | null;
   vendor?: { id: string; name: string; gstin?: string | null; city?: string | null; state?: string | null } | null;
@@ -47,6 +49,8 @@ export type DebitNote = {
   id: string;
   noteNumber: string;
   seriesId?: string | null;
+  /** The bank account printed on its PDF. */
+  bankAccountId?: string | null;
   status: string;
   grnId: string | null;
   vendorId: string;

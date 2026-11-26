@@ -8,5 +8,10 @@ export const balanceColor = (balance: number, colors: Colors) => (balance > 0 ? 
 export const isPaymentLine = (type: string) => type === LEDGER_ENTRY.RECEIPT || type === LEDGER_ENTRY.PAYMENT || type === LEDGER_ENTRY.TDS || type === LEDGER_ENTRY.TDS_REMOVED;
 
 /** The mobile screen a document line opens (only the documents the app has; none for the rest yet). */
-export const documentRoute = (type: string): '/purchase/grns/[id]' | '/purchase/debit-notes/[id]' | null =>
-  type === LEDGER_ENTRY.GRN ? '/purchase/grns/[id]' : type === LEDGER_ENTRY.DEBIT_NOTE ? '/purchase/debit-notes/[id]' : null;
+const DOCUMENT_ROUTES = {
+  [LEDGER_ENTRY.INVOICE]: '/sales/invoices/[id]',
+  [LEDGER_ENTRY.CREDIT_NOTE]: '/sales/credit-notes/[id]',
+  [LEDGER_ENTRY.GRN]: '/purchase/grns/[id]',
+  [LEDGER_ENTRY.DEBIT_NOTE]: '/purchase/debit-notes/[id]',
+} as const;
+export const documentRoute = (type: string): (typeof DOCUMENT_ROUTES)[keyof typeof DOCUMENT_ROUTES] | null => (DOCUMENT_ROUTES as Record<string, (typeof DOCUMENT_ROUTES)[keyof typeof DOCUMENT_ROUTES]>)[type] ?? null;

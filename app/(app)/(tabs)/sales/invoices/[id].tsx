@@ -96,7 +96,7 @@ export default function InvoiceDetail() {
   const linked: { id: string; kind: string; number: string; status: string; total: number | string | null; date: string | null; route?: string }[] = [
     ...(inv.salesOrder ? [{ id: inv.salesOrder.id, kind: 'Sales Order', number: inv.salesOrder.soNumber, status: inv.salesOrder.status ?? '', total: null, date: null, route: '/sales/sales-orders/[id]' }] : []),
     ...(inv.proformaInvoice ? [{ id: inv.proformaInvoice.id, kind: 'Proforma Invoice', number: inv.proformaInvoice.proformaNumber, status: inv.proformaInvoice.status, total: null, date: null }] : []),
-    ...notes.map((n) => ({ id: n.id, kind: 'Credit Note', number: n.noteNumber, status: n.status, total: n.grandTotal, date: n.noteDate ?? null })),
+    ...notes.map((n) => ({ id: n.id, kind: 'Credit Note', number: n.noteNumber, status: n.status, total: n.grandTotal, date: n.noteDate ?? null, route: '/sales/credit-notes/[id]' })),
   ];
 
   const tabs: { key: Tab; label: string; count?: number }[] = [
@@ -174,6 +174,10 @@ export default function InvoiceDetail() {
         {open && actions.canReceive ? <Button title="Receive" tone="receive" onPress={() => actions.receive(inv)} /> : null}
 
         <Button title="Share PDF" tone="secondary" onPress={() => void actions.share(inv)} busy={actions.sharing} />
+
+        {approved && can(PERMISSIONS.CREDIT_NOTES.CREATE) ? (
+          <Button title="Create Credit Note" tone="secondary" onPress={() => router.push({ pathname: '/sales/credit-notes/edit', params: { sourceId: inv.id } })} />
+        ) : null}
 
         {can(PERMISSIONS.INVOICES.UPDATE) && (inv.status === INVOICE_STATUS.DRAFT || inv.status === INVOICE_STATUS.RETURNED) ? (
           <Button title="Edit" onPress={() => router.push({ pathname: '/sales/invoices/edit', params: { id: inv.id } })} />

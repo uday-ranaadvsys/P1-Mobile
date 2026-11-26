@@ -142,12 +142,12 @@ export function useDebitNoteActions(options: { onHistory?: (note: DebitNote) => 
       <ActionSheet visible={menu} title={target?.noteNumber} actions={target ? actionsFor(target) : []} onClose={() => setMenu(false)} />
       <ReasonSheet
         visible={cancelFor !== null}
-        title={cancelFor ? `Cancel Debit Note "${cancelFor.noteNumber}"` : 'Cancel Debit Note'}
-        description="Are you sure you want to cancel this Debit Note? What it took off the GRN is put back."
+        title="Cancel Debit Note"
+        description={cancelFor ? `Are you sure you want to mark Debit Note ${cancelFor.noteNumber} as CANCELLED? If it was approved, what it adjusted on GRNs becomes due again.` : ''}
         label="Cancellation Reason"
-        placeholder="Specify reason for cancelling this Debit Note..."
-        confirmText="Cancel Debit Note"
-        cancelText="Keep"
+        placeholder="e.g. Raised against the wrong GRN, goods not returned..."
+        confirmText="Yes, Cancel Debit Note"
+        cancelText="Keep Active"
         tone="danger"
         required
         busy={cancel.isPending}

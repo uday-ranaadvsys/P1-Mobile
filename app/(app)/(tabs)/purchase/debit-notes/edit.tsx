@@ -17,6 +17,9 @@ import { DateField } from '@/components/DateField';
 import { DocumentSheet, type DocumentChoice } from '@/components/DocumentSheet';
 import { Field } from '@/components/Field';
 import { EDIT_FOLDS, FoldCard, NEW_FOLDS, useFolds, useItemsSummary } from '@/components/FoldCard';
+import { BankAccountField } from '@/features/documents/components/BankAccountField';
+import { CustomFieldsForm } from '@/features/documents/components/CustomFieldsForm';
+import { useCustomFieldDefs } from '@/features/documents/useCustomFieldDefs';
 import { ErrorBanner, FormCard, NoticeBanner, OptionPills, ReadOnlyField } from '@/components/FormParts';
 import { FormScrollProvider, ScrollAnchor, useFormScroll } from '@/components/FormScroll';
 import { Centered } from '@/components/Screen';
@@ -72,6 +75,8 @@ export default function DebitNoteForm() {
   const [sourceId, setSourceId] = useState<string | null>(presetSource ?? null);
   const [rows, setRows] = useState<NoteRow[]>([]);
   const [errors, setErrors] = useState<HeaderErrors>({});
+  const { fields: customFields } = useCustomFieldDefs(DOCUMENT_TYPE.DEBIT_NOTE);
+  const [customErrors, setCustomErrors] = useState<Record<string, string> | undefined>();
   const [banner, setBanner] = useState<string | null>(null);
   const [pickSource, setPickSource] = useState(false);
   const [ready, setReady] = useState(!id && !presetSource);
@@ -207,10 +212,14 @@ export default function DebitNoteForm() {
   // The web's checks, in its order; the server checks the rest (a number already used).
   const submit = (status: string) => {
     const head = headerErrors(header, Boolean(grn));
+    // The company's own fields marked required (the web's custom fields section).
+    const missing = Object.fromEntries(customFields.filter((f) => f.isRequired && f.fieldType !== 'checkbox' && [undefined, null, ''].includes(header.customFields[f.fieldKey] as never)).map((f) => [f.fieldKey, `${f.displayLabel} is required`]));
+    setCustomErrors(Object.keys(missing).length ? missing : undefined);
+    const customKey = Object.keys(missing)[0];
     const noLines = Boolean(grn) && active.length === 0;
     setBanner(null);
     setErrors({ ...head, ...(noLines && { lines: 'Add at least one line with a quantity.' }) });
-    const anchor = head.source ? 'source' : noLines ? 'line:empty' : firstProblem ? `line:${firstProblem.r.sourceItemId}` : head.noteDate ? 'noteDate' : head.reason ? 'reason' : null;
+    const anchor = head.source ? 'source' : noLines ? 'line:empty' : firstProblem ? `line:${firstProblem.r.sourceItemId}` : head.noteDate ? 'noteDate' : head.reason ? 'reason' : customKey ? `custom:${customKey}` : null;
     if (anchor) {
       folds.reveal(anchor, form.scrollTo);
       return;
@@ -319,6 +328,8 @@ export default function DebitNoteForm() {
             </ScrollAnchor>
             <Field label="Vendor Credit Note No" value={header.partyNoteNumber} onChangeText={(partyNoteNumber) => change({ partyNoteNumber })} placeholder="When the vendor sends it" maxLength={100} />
             <DateField label="Vendor Credit Note Date" value={header.partyNoteDate} onChange={(partyNoteDate) => change({ partyNoteDate })} onClear={() => change({ partyNoteDate: '' })} />
+            <BankAccountField value={header.bankAccountId} onChange={(bankAccountId) => change({ bankAccountId })} />
+            <CustomFieldsForm fields={customFields} values={header.customFields} onChange={(key, v) => change({ customFields: { ...header.customFields, [key]: v } })} errors={customErrors} />
           </FoldCard>
 
           <FoldCard title="Items" summary={itemsSummary} open={folds.open.items} onToggle={() => folds.toggle('items')}>

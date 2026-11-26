@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { DISCOUNT_TYPE, PAYMENT_TYPE } from 'floman-shared/constants';
+import { DISCOUNT_TYPE, PAYMENT_TYPE, PAYMENT_TYPE_LABEL } from 'floman-shared/constants';
 import { refundTextOf } from 'floman-shared/notes';
 import { gstinOrUnregistered } from 'floman-shared/gst';
 import { PERMISSIONS } from 'floman-shared/permissions';
@@ -78,7 +78,10 @@ export default function DebitNoteDetail() {
       case NOTE_STATUS.RETURNED:
         return { title: 'Returned for changes', body: `${said(note.approvalRemarks)}${note.returnedAt ? `Returned on ${formatDate(note.returnedAt)}. ` : ''}Edit it and send it again.` };
       case NOTE_STATUS.APPROVED:
-        return { title: 'Approved', body: left > 0 ? `${money(left)} is still unused: receive it back from the vendor with Refund from Vendor (linking it to another GRN is on the web for now).` : 'Its whole amount is used.' };
+        // The web's words: what is left is adjusted on the next Pay, or refunded.
+        return left > 0
+          ? { title: `${money(left)} unused`, body: `It is adjusted on the next ${PAYMENT_TYPE_LABEL[PAYMENT_TYPE.PAYMENT]}, or refund it. ${money(Number(note.appliedAmount) || 0)} is already adjusted.` }
+          : { title: 'All used', body: 'The whole debit is adjusted or refunded.' };
       case NOTE_STATUS.CANCELLED:
         return { title: 'Cancelled', body: `${said(note.cancellationReason)}${note.cancelledAt ? `Cancelled on ${formatDate(note.cancelledAt)}${note.cancelledBy ? ` by ${personName(note.cancelledBy)}` : ''}.` : ''}` };
       default:

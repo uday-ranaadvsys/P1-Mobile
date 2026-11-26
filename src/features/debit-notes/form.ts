@@ -18,13 +18,17 @@ export type NoteHeader = {
   notes: string;
   terms: string;
   seriesId: string | null;
+  /** The bank account printed on the PDF (only the default is ever pre-picked). */
+  bankAccountId: string | null;
+  /** The company's own fields for this kind of note, by field key. */
+  customFields: Record<string, unknown>;
   extraDiscount: string;
   isRoundOff: boolean;
 };
 
 export type HeaderErrors = Partial<Record<'source' | 'noteDate' | 'reason' | 'lines', string>>;
 
-export const newHeader = (): NoteHeader => ({ noteDate: toISODate(new Date()), reason: '', partyNoteNumber: '', partyNoteDate: '', notes: '', terms: '', seriesId: null, extraDiscount: '', isRoundOff: true });
+export const newHeader = (): NoteHeader => ({ noteDate: toISODate(new Date()), reason: '', partyNoteNumber: '', partyNoteDate: '', notes: '', terms: '', seriesId: null, bankAccountId: null, customFields: {}, extraDiscount: '', isRoundOff: true });
 
 const text = (value: number) => (value === 0 ? '' : String(Number(value.toFixed(2))));
 
@@ -92,6 +96,8 @@ export function headerFromNote(note: DebitNote): NoteHeader {
     notes: note.notes ?? '',
     terms: note.terms ?? '',
     seriesId: note.seriesId ?? null,
+    bankAccountId: note.bankAccountId ?? null,
+    customFields: note.customFields ?? {},
     extraDiscount: text(Number(note.extraDiscount) || 0),
     isRoundOff: note.isRoundOff !== false,
   };
@@ -103,6 +109,7 @@ export function buildPayload(input: { header: NoteHeader; status: string; sendSe
   return {
     seriesId: input.sendSeries ? h.seriesId : undefined,
     sourceId: input.sourceId,
+    bankAccountId: h.bankAccountId,
     noteDate: h.noteDate,
     reason: h.reason.trim(),
     partyNoteNumber: h.partyNoteNumber.trim() || null,
@@ -112,6 +119,7 @@ export function buildPayload(input: { header: NoteHeader; status: string; sendSe
     extraDiscount: num(h.extraDiscount),
     isRoundOff: h.isRoundOff,
     status: input.status,
+    customFields: h.customFields,
     items: activeRows(input.rows).map((r) => ({ sourceItemId: r.sourceItemId, qty: num(r.qty), unitPrice: num(r.unitPrice), discount: num(r.discount), discountType: r.discountType })),
   };
 }

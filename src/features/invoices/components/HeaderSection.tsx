@@ -1,17 +1,14 @@
-import { useQuery } from '@tanstack/react-query';
 import { PARTY_TYPE } from 'floman-shared/constants';
 import { DOCUMENT_TYPE } from 'floman-shared/documentTypes';
 import { SUPPLY_TYPE, SUPPLY_TYPE_LABEL } from 'floman-shared/gst';
 import type { ReactNode } from 'react';
-import { useEffect, useState } from 'react';
-import { Text } from '@/components/AppText';
 import { DateField } from '@/components/DateField';
 import { ScrollAnchor } from '@/components/FormScroll';
 import { Field } from '@/components/Field';
 import { FoldCard, type Folds } from '@/components/FoldCard';
 import { ReadOnlyField } from '@/components/FormParts';
 import { PickerField } from '@/components/PickerField';
-import { getCompany } from '@/features/company/api';
+import { BankAccountField } from '@/features/documents/components/BankAccountField';
 import { CustomFieldsForm } from '@/features/documents/components/CustomFieldsForm';
 import { NotesTermsSection } from '@/features/documents/components/NotesTermsSection';
 import { OurPlacesCard } from '@/features/documents/components/OurPlacesCard';
@@ -20,12 +17,10 @@ import { useCustomFieldDefs } from '@/features/documents/useCustomFieldDefs';
 import { PartyField } from '@/features/parties/components/PartyField';
 import { formatDate } from '@/lib/format';
 import { useHide } from '@/lib/privacy';
-import { type, useColors } from '@/theme';
 import { billingAddresses, defaultShipToId, deliveryAddresses, dueInDays, PRIMARY, placeChoice, type HeaderErrors, type InvoiceHeader } from '../form';
 
 /** In the order the forms offer them. */
 const SUPPLY_OPTIONS = [SUPPLY_TYPE.B2B, SUPPLY_TYPE.SEZWOP, SUPPLY_TYPE.SEZWP].map((value) => ({ value, label: SUPPLY_TYPE_LABEL[value] }));
-const NO_ACCOUNT = '';
 
 /**
  * The top of the Invoice form, as the web's Customer & dates, Project details and Notes & terms: the customer and
@@ -72,25 +67,8 @@ export function HeaderSection({ value, onChange, errors, children, footer, custo
   source?: string | null;
 }) {
   const hide = useHide();
-  const colors = useColors();
   const { party } = value;
   const { fields: customFields } = useCustomFieldDefs(words.documentType);
-
-  // ── The bank account printed on the PDF: the company's active ones; only the default is ever picked for you ──
-  const company = useQuery({ queryKey: ['company'], queryFn: getCompany });
-  const accounts = company.data ? (company.data.bankAccounts ?? []).filter((b) => b.isActive) : null;
-  const [accountNotice, setAccountNotice] = useState<string | null>(null);
-  useEffect(() => {
-    if (!accounts) return;
-    if (value.bankAccountId && accounts.some((a) => a.id === value.bankAccountId)) return;
-    const fallback = accounts.find((a) => a.isDefault)?.id ?? null;
-    // A saved account that has since been deactivated: the default instead (or nothing), and say so.
-    if (value.bankAccountId) setAccountNotice(fallback ? 'The bank account saved here was deactivated. The default account is selected instead.' : 'The bank account saved here was deactivated. Choose another one.');
-    if (fallback !== value.bankAccountId) onChange({ bankAccountId: fallback });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [company.data, value.bankAccountId]);
-  // "HDFC Current · HDFC Bank · …4521", as the web's picker.
-  const accountOptions = (accounts ?? []).map((a) => ({ value: a.id, label: `${a.label} · ${a.bankName} · …${a.accountNumber.slice(-4)}${a.isDefault ? ' (Default)' : ''}` }));
 
   // ── Where it is billed and shipped ──
   const billOthers = billingAddresses(party);
@@ -159,21 +137,7 @@ export function HeaderSection({ value, onChange, errors, children, footer, custo
         {words.hasReference ? <Field label="Reference" value={value.reference} onChangeText={(reference) => onChange({ reference })} placeholder="e.g. the customer's DC numbers" maxLength={500} /> : null}
         <PickerField label="Supply type" value={value.supplyType} options={SUPPLY_OPTIONS} onChange={(supplyType) => onChange({ supplyType })} />
 
-        {accounts && accounts.length === 0 ? (
-          <ReadOnlyField label="Bank account (printed on the PDF)" text="No bank account yet: add one in Settings → Company." empty />
-        ) : (
-          <PickerField
-            label="Bank account (printed on the PDF)"
-            value={value.bankAccountId ?? NO_ACCOUNT}
-            placeholder="Pick the account to print"
-            options={accountOptions}
-            onChange={(id) => {
-              setAccountNotice(null);
-              onChange({ bankAccountId: id });
-            }}
-          />
-        )}
-        {accountNotice ? <Text style={[type.footnote, { color: colors.warnText }]}>{accountNotice}</Text> : null}
+        <BankAccountField value={value.bankAccountId} onChange={(bankAccountId) => onChange({ bankAccountId })} />
 
         <ProjectFields value={value} onChange={onChange} />
 
