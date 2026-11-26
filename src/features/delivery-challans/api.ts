@@ -1,0 +1,119 @@
+import { api, apiWithMessage, type Meta } from '@/api/client';
+import type { EditBlock, HistoryEntry } from '@/features/quotations/api';
+
+export type { EditBlock, HistoryEntry };
+
+export type DcItem = {
+  id: string;
+  partId?: string | null;
+  partName?: string | null;
+  partDescription?: string | null;
+  hsn?: string | null;
+  qty: number | string;
+  returnedQty?: number | string;
+  uom: string;
+  unitPrice?: number | string | null;
+  totalAmount?: number | string | null;
+  remarks?: string | null;
+  soItemId?: string | null;
+  isConverted?: boolean;
+  convertedUnit?: number | string | null;
+  part?: { id: string; name: string; uom?: string | null; hsn?: string | null } | null;
+  /** The customer's material the line carries (Inward DC lines and how much of each). */
+  inwardUses?: { id: string; usedQty: number | string; inwardDcItem?: { uom?: string; customerDcNumber?: string | null; inwardDc?: { idcNumber: string } | null } | null }[];
+};
+
+type PartyAddressText = { text?: string } | null;
+
+/** An Outward DC as the list and its detail read it (server: DeliveryChallan). Money arrives as text or numbers. */
+export type DeliveryChallan = {
+  id: string;
+  dcNumber: string;
+  status: string;
+  type: string;
+  dcDate: string;
+  validityDate?: string | null;
+  poNo?: string | null;
+  poDate?: string | null;
+  soId?: string | null;
+  modeOfDispatch?: string | null;
+  vehicleNo?: string | null;
+  transporterName?: string | null;
+  lrNo?: string | null;
+  goodWeight?: string | null;
+  eWayBillNo?: string | null;
+  terms?: string | null;
+  notes?: string | null;
+  totalValue?: number | string | null;
+  taxAmount?: number | string | null;
+  approvalRemarks?: string | null;
+  approvedAt?: string | null;
+  returnedAt?: string | null;
+  editedAt?: string | null;
+  createdAt: string;
+  approvedBy?: { id: string; firstName?: string | null; lastName?: string | null; email?: string | null } | null;
+  vendor?: { id: string; name: string; gstin?: string | null; city?: string | null; state?: string | null } & Record<string, unknown> | null;
+  billTo?: PartyAddressText;
+  shipTo?: PartyAddressText;
+  customFields?: Record<string, unknown> | null;
+  seriesId?: string | null;
+  billingAddressId?: string | null;
+  billingLocationId?: string | null;
+  shippingLocationId?: string | null;
+  shippingAddressId?: string | null;
+  salesOrder?: { id: string; soNumber: string; orderDate?: string; customerPoNumber?: string } | null;
+  items?: DcItem[];
+  /** Returns of a Returnable DC (what the customer sent back), newest first. */
+  inwardLogs?: { id: string; inwardNumber?: string; inwardDate: string; isCancelled?: boolean }[];
+  /** The live invoices using it (list only): its Cancel waits for them. */
+  usedOnInvoices?: string[];
+  auditLogs?: HistoryEntry[];
+};
+
+/** The cards' counts and money on the web's Outward DC screen (the list's meta.stats). */
+export type DcStats = {
+  total: number;
+  returnable: number;
+  nonReturnable: number;
+  pendingReturn: number;
+  fullyReturned: number;
+  cancelled: number;
+  totalValue: number;
+  outValue: number;
+  overdueReturn: number;
+};
+
+export type DcFilters = { search?: string; status?: string; type?: string; sort?: string; amount?: string; from?: string; to?: string; vendorId?: string };
+
+const query = (params: Record<string, string | number | undefined>) => {
+  const pairs = Object.entries(params).filter(([, v]) => v !== undefined && v !== '');
+  return pairs.length ? `?${pairs.map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&')}` : '';
+};
+
+/** One page of Outward DCs and the cards' counts (GET /delivery-challans). */
+export async function listDeliveryChallans(page: number, limit: number, f: DcFilters) {
+  const { data, meta } = await apiWithMessage<DeliveryChallan[]>(`/delivery-challans${query({ page, limit, ...f })}`);
+  return { rows: data, meta: meta as (Meta & { stats?: DcStats }) | null };
+}
+
+/** One Outward DC with its lines, returns and history (GET /delivery-challans/:id). */
+export const getDeliveryChallan = (id: string) => api<DeliveryChallan>(`/delivery-challans/${id}`);
+
+/** What a save sends (server: CreateDeliveryChallanSchema). Built in features/delivery-challans/form.ts. */
+export type DcPayload = Record<string, unknown>;
+
+/** Saves a new Outward DC: as a draft or issued (the payload's status). `data.message` is not used here. */
+export const createDeliveryChallan = (body: DcPayload) => apiWithMessage<DeliveryChallan>('/delivery-challans', { method: 'POST', body });
+
+/** Saves a Draft, or a sent DC being edited (it goes for approval again, or is saved approved). */
+export const updateDeliveryChallan = (id: string, body: DcPayload) => apiWithMessage<DeliveryChallan>(`/delivery-challans/${id}`, { method: 'PUT', body });
+
+/** Voids an Outward DC. The server refuses while returns or live invoices use it. */
+export const cancelDeliveryChallan = (id: string, cancellationReason: string) =>
+  apiWithMessage<DeliveryChallan>(`/delivery-challans/${id}/cancel`, { method: 'POST', body: { cancellationReason } });
+
+/** A cancelled Outward DC back as a Draft with the same number (only while the company's lock is off). */
+export const restoreDeliveryChallan = (id: string, reason: string) => apiWithMessage<DeliveryChallan>(`/delivery-challans/${id}/restore`, { method: 'POST', body: reason ? { reason } : {} });
+
+/** What stops Edit on a sent Outward DC (only the company's lock), asked before its form opens. */
+export const dcEditCheck = async (id: string) => (await api<{ block: EditBlock | null }>(`/delivery-challans/${id}/edit-check`)).block;
