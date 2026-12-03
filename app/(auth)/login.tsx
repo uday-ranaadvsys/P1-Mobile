@@ -1,8 +1,11 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
+import { View } from 'react-native';
+import { spacing } from '@/theme';
 import { useSession } from '@/features/auth/session';
 import { Button } from '@/components/Button';
-import { ErrorText, Muted, Title } from '@/components/Text';
+import { ErrorText, Muted } from '@/components/Text';
+import { Logo } from '@/components/AppHeader';
 import { Field } from '@/components/Field';
 import { Screen } from '@/components/Screen';
 
@@ -29,7 +32,9 @@ export default function Login() {
 
   return (
     <Screen>
-      <Title>floman</Title>
+      <View style={{ alignItems: 'center', paddingVertical: spacing.sm }}>
+        <Logo height={52} />
+      </View>
       <Muted>Sign in to your company</Muted>
       <Field
         label="Email Address or Mobile Number"
