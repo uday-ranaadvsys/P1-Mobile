@@ -81,7 +81,6 @@ export function HeaderSection({ value, onChange, errors, children, footer, vendo
   const { party } = value;
   const { fields: customFields } = useCustomFieldDefs(DOCUMENT_TYPE.GRN);
   // As the web: an Admin (all permissions) lists vendors and customers, everyone else only vendors.
-  const listType = can(PERMISSIONS.ALL) ? undefined : PARTY_TYPE.VENDOR;
   const [orderSheet, setOrderSheet] = useState(false);
   const [purchaseSheet, setPurchaseSheet] = useState(false);
 
@@ -117,7 +116,7 @@ export function HeaderSection({ value, onChange, errors, children, footer, vendo
             party={party}
             error={errors.party}
             lock={vendorLock}
-            listType={listType}
+            listType={PARTY_TYPE.VENDOR}
             // A vendor: its places come with it, starting at its registered billing address and default dispatch address.
             onPick={(full) => onChange({ party: full, billingAddressId: '', dispatchFromId: defaultShipToId(full) })}
             onRefresh={(full) => onChange({ party: full })}

@@ -7,6 +7,9 @@ export type { EditBlock, HistoryEntry, ReceivedPayment };
 export type InvoiceItem = {
   id: string;
   soItemId?: string | null;
+  /** Made from an Outward DC line / Inward DC line (set on the web). */
+  dcItemId?: string | null;
+  idcItemId?: string | null;
   partId?: string | null;
   partName: string;
   partCode?: string | null;

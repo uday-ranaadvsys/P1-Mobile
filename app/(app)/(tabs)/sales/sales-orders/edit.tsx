@@ -35,6 +35,7 @@ import { buildPayload, formFromProforma, formFromQuotation, formFromSalesOrder, 
 import { personName } from '@/features/sales-orders/text';
 import { liveMadeFrom } from '@/features/sales-orders/useSalesOrderActions';
 import { notify } from '@/lib/notify';
+import { guardIdcLink } from '@/lib/overOrder';
 import { spacing, useColors, useThemed, type Colors } from '@/theme';
 
 /** A Sales Order has the TCS box only (shared/taxDeduction.ts). */
@@ -275,9 +276,14 @@ export default function SalesOrderForm() {
         quotationId: converting ? fromQuotation : undefined,
         proformaInvoiceId: proformaId,
       });
-      return editing ? updateSalesOrder(id!, body) : createSalesOrder(body);
+      // Made from an Inward DC that can no longer link: asked first.
+      return guardIdcLink((confirmIdcSkip) => {
+        const sent = confirmIdcSkip ? { ...body, confirmIdcSkip } : body;
+        return editing ? updateSalesOrder(id!, sent) : createSalesOrder(sent);
+      });
     },
     onSuccess: (saved, status) => {
+      if (!saved) return; // "Go back": nothing was saved
       void queryClient.invalidateQueries({ queryKey: ['sales-orders'] });
       // The Quotation it was made from has new quantities and a new status.
       void queryClient.invalidateQueries({ queryKey: ['quotations'] });

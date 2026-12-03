@@ -80,10 +80,9 @@ export async function listInwardDcs(page: number, limit: number, f: IdcFilters) 
 /** One Inward DC with each line's balance, the DCs using it and history (GET /inward-dcs/:id). */
 export const getInwardDc = (id: string) => api<InwardDc>(`/inward-dcs/${id}`);
 
-/** The customer's approved Sales Orders to receive against (no Sales Order rights needed); `partIds`: only orders with one of these parts. */
+/** The customer's approved Sales Orders to receive against (no Sales Order rights needed). */
 export type OpenSo = { id: string; soNumber: string; orderDate?: string | null; customerPoNumber?: string | null };
-export const listOpenSalesOrders = (vendorId: string, search?: string, partIds?: string[]) =>
-  api<OpenSo[]>(`/inward-dcs/sales-orders${query({ vendorId, search: search || undefined, partIds: partIds?.length ? partIds.join(',') : undefined })}`);
+export const listOpenSalesOrders = (vendorId: string, search?: string) => api<OpenSo[]>(`/inward-dcs/sales-orders${query({ vendorId, search: search || undefined })}`);
 
 /** A Sales Order line for the form: SO Qty, Received (made Inward DCs), held by drafts and Balance, in the line's unit. */
 export type SoLine = {
@@ -118,7 +117,3 @@ export const cancelInwardDc = (id: string, cancellationReason: string) => apiWit
 export const restoreInwardDc = (id: string, reason: string) => apiWithMessage<InwardDc>(`/inward-dcs/${id}/restore`, { method: 'POST', body: reason ? { reason } : {} });
 
 export const inwardDcEditCheck = async (id: string) => (await api<{ block: EditBlock | null }>(`/inward-dcs/${id}/edit-check`)).block;
-
-/** Attaches a standalone, made Inward DC to the customer's approved Sales Order: an SO line per line (null = none). */
-export const attachToSo = (id: string, body: { soId: string; lines: { lineId: string; soItemId: string | null }[]; confirmOverOrder?: boolean }) =>
-  apiWithMessage<InwardDc>(`/inward-dcs/${id}/attach-so`, { method: 'POST', body });

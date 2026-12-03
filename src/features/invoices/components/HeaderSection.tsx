@@ -93,6 +93,7 @@ export function HeaderSection({ value, onChange, errors, children, footer, custo
         <PartyField
           label="Customer"
           kind={PARTY_TYPE.CUSTOMER}
+          listType={PARTY_TYPE.CUSTOMER}
           back={words.back}
           party={party}
           error={errors.party}

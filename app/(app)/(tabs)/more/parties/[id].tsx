@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { OPENING_BALANCE_TYPE, PARTY_TYPE, PAYMENT_TYPE, PAYMENT_TYPE_LABEL } from 'floman-shared/constants';
+import { OPENING_BALANCE_TYPE, PARTY_TYPE, PAYMENT_TYPE, PAYMENT_TYPE_LABEL, sellsTo } from 'floman-shared/constants';
 import { SUPPLY_TYPE, SUPPLY_TYPE_LABEL, type SupplyType } from 'floman-shared/gst';
 import { PERMISSIONS } from 'floman-shared/permissions';
 import { useState } from 'react';
@@ -83,7 +83,7 @@ export default function PartyDetail() {
         <View style={styles.card}>
           <InfoRow label="GSTIN" value={gstinText(party)} />
           <InfoRow label="State" value={party.state} />
-          {party.type === PARTY_TYPE.CUSTOMER ? <InfoRow label="Usual supply" value={SUPPLY_TYPE_LABEL[(party.supplyType as SupplyType) ?? SUPPLY_TYPE.B2B]} /> : null}
+          {sellsTo(party.type) ? <InfoRow label="Usual supply" value={SUPPLY_TYPE_LABEL[(party.supplyType as SupplyType) ?? SUPPLY_TYPE.B2B]} /> : null}
         </View>
       </View>
 

@@ -1,4 +1,4 @@
-import { OVER_ORDER_CODE, QUANTITY_TEXT } from 'floman-shared/constants';
+import { IDC_CONVERT_TEXT, IDC_NOT_LINKED_CODE, OVER_ORDER_CODE, QUANTITY_TEXT } from 'floman-shared/constants';
 import { Alert } from 'react-native';
 import { ApiError } from '@/api/client';
 
@@ -26,6 +26,31 @@ export async function guardOverOrder<T>(call: (confirmOverOrder: boolean) => Pro
         [
           { text: QUANTITY_TEXT.GO_BACK, style: 'cancel', onPress: () => resolve(false) },
           { text: confirmText, onPress: () => resolve(true) },
+        ],
+        { cancelable: false },
+      ),
+    );
+    return yes ? call(true) : undefined;
+  }
+}
+
+/**
+ * Approving a Sales Order made from an Inward DC that was cancelled or put on another order meanwhile: the server
+ * answers IDC_NOT_LINKED with the reason. "Approve anyway" sends it again with `confirmIdcSkip`; "Go back" resolves
+ * with `undefined` (nothing saved). The web's useConfirmOnCode.
+ */
+export async function guardIdcLink<T>(call: (confirmIdcSkip: boolean) => Promise<T>): Promise<T | undefined> {
+  try {
+    return await call(false);
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.code !== IDC_NOT_LINKED_CODE) throw e;
+    const yes = await new Promise<boolean>((resolve) =>
+      Alert.alert(
+        IDC_CONVERT_TEXT.NOT_LINKED_TITLE,
+        e.message,
+        [
+          { text: QUANTITY_TEXT.GO_BACK, style: 'cancel', onPress: () => resolve(false) },
+          { text: QUANTITY_TEXT.APPROVE_ANYWAY, onPress: () => resolve(true) },
         ],
         { cancelable: false },
       ),

@@ -6,7 +6,7 @@ import { SheetModal } from '@/components/SheetModal';
 import { Text } from '@/components/AppText';
 import { listParties, type Party } from '@/features/parties/api';
 import { PARTY_TYPE } from 'floman-shared/constants';
-import { gstinText, PARTY_TYPE_LABEL, placeLine } from '@/features/parties/text';
+import { BOTH_DOT, gstinText, PARTY_TYPE_LABEL, placeLine } from '@/features/parties/text';
 import { useHide } from '@/lib/privacy';
 import { linkIndigo, radius, spacing, type, useColors, useThemed, type Colors } from '@/theme';
 
@@ -17,10 +17,12 @@ const LIMIT = 50;
  * limits it to one kind; none asks for all and the server limits the list to the user's side (someone with
  * Vendors: Read, such as an Admin, gets both).
  */
-export function PartySheet({ visible, title, type: partyType, selectedId, onPick, onNew, onClose }: {
+export function PartySheet({ visible, title, type: partyType, selectedId, onPick, onNew, onClose, hint }: {
   visible: boolean; title: string; type?: string; selectedId?: string; onPick: (party: Party) => void; onClose: () => void;
   /** "New customer" / "New vendor": one that is not in Vendors & Customers yet (only for someone who may create them). */
   onNew?: () => void;
+  /** Said under "none match" on a form's one-sided list: how to bring in a party saved on the other side. */
+  hint?: string;
 }) {
   const styles = useThemed(makeStyles);
   const colors = useColors();
@@ -106,13 +108,13 @@ export function PartySheet({ visible, title, type: partyType, selectedId, onPick
                 </View>
                 {/* The party's category as a badge on the right, as on the web (Customer: blue dot, Vendor: grey). */}
                 <View style={styles.badge}>
-                  <View style={[styles.dot, { backgroundColor: item.type === PARTY_TYPE.CUSTOMER ? colors.waitText : colors.faint }]} />
+                  <View style={[styles.dot, { backgroundColor: item.type === PARTY_TYPE.CUSTOMER ? colors.waitText : item.type === PARTY_TYPE.BOTH ? BOTH_DOT : colors.faint }]} />
                   <Text style={styles.badgeText}>{PARTY_TYPE_LABEL[item.type] ?? item.type}</Text>
                 </View>
                 {item.id === selectedId ? <Ionicons name="checkmark" size={20} color={colors.brandText} /> : null}
               </Pressable>
             )}
-            ListEmptyComponent={query.isLoading ? <ActivityIndicator style={{ margin: spacing.lg }} color={colors.brandText} /> : <Text style={styles.empty}>{query.error ? `Could not load ${title.toLowerCase()}s.` : `No ${title.toLowerCase()}s match.`}</Text>}
+            ListEmptyComponent={query.isLoading ? <ActivityIndicator style={{ margin: spacing.lg }} color={colors.brandText} /> : <Text style={styles.empty}>{query.error ? `Could not load ${title.toLowerCase()}s.` : `No ${title.toLowerCase()}s match.${hint ? `\n${hint}` : ''}`}</Text>}
             ListFooterComponent={total > rows.length ? <Text style={styles.empty}>Showing {rows.length} of {total}. Type to find the rest.</Text> : undefined}
           />
         </View>

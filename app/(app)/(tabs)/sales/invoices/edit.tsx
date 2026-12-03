@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
-import { DEDUCTION_KIND_ORDER, DOCUMENT_EDIT_TEXT, EDIT_APPROVED_TEXT, EDIT_EXTRA_CHOICE } from 'floman-shared/constants';
+import { DC_INVOICE_TEXT, DEDUCTION_KIND_ORDER, DOCUMENT_EDIT_TEXT, EDIT_APPROVED_TEXT, EDIT_EXTRA_CHOICE } from 'floman-shared/constants';
 import { isDraftNumber } from 'floman-shared/documentNumber';
 import { DOCUMENT_TYPE } from 'floman-shared/documentTypes';
 import { isZeroRatedSupply } from 'floman-shared/gst';
@@ -161,7 +161,7 @@ export default function InvoiceForm() {
   const wasApproved = editingApproved || Boolean(editing && inv?.editedAt);
   const returned = editing && inv?.status === INVOICE_STATUS.RETURNED;
   // An approved invoice's customer can't change; one made from a Sales Order keeps the order's (the web's words).
-  const customerLock = wasApproved ? EDIT_APPROVED_TEXT.PARTY_LOCKED : fromOrder ? 'Customer is locked to the originating Sales Order' : null;
+  const customerLock = wasApproved ? EDIT_APPROVED_TEXT.PARTY_LOCKED : lines.some((l) => l.dcItemId) ? DC_INVOICE_TEXT.CUSTOMER_LOCKED : fromOrder ? 'Customer is locked to the originating Sales Order' : null;
   // A numbered invoice keeps its number and series; a new one or a draft picks its series.
   const numbered = editing && Boolean(inv) && !isDraftNumber(inv!.invoiceNumber);
 

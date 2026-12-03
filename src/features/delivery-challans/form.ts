@@ -102,6 +102,8 @@ export type DcLine = {
   lineId: string | null;
   /** The Sales Order line it dispatches. */
   soItemId: string | null;
+  /** The Sales Order line's part: another part drops the link. */
+  linkPartId?: string | null;
   partId: string | null;
   partName: string;
   partDescription: string;
@@ -192,7 +194,8 @@ export function lineProblem(lines: DcLine[]): { key: string; message: string } |
 /** The line as the server takes it (its customer material, not sent, stays as it is). */
 const linePayload = (l: DcLine) => ({
   ...(l.lineId && { lineId: l.lineId }),
-  soItemId: l.soItemId || null,
+  // Another part than the Sales Order line's: the link goes (the server refuses the mix).
+  soItemId: !l.linkPartId || l.partId === l.linkPartId ? l.soItemId || null : null,
   partId: l.partId,
   partName: l.partName,
   partDescription: l.partDescription.trim() || undefined,
@@ -260,6 +263,7 @@ export function lineFromItem(it: DcItem, keep: boolean): DcLine {
     ...newLine(),
     lineId: keep ? it.id : null,
     soItemId: keep ? it.soItemId ?? null : null,
+    linkPartId: keep && it.soItemId ? it.partId ?? it.part?.id ?? null : null,
     partId: it.partId ?? it.part?.id ?? null,
     partName: it.partName ?? it.part?.name ?? '',
     partDescription: it.partDescription ?? '',
@@ -319,6 +323,7 @@ export function linesFromSalesOrder(so: SalesOrder): DcLine[] {
     return {
       ...newLine(),
       soItemId: it.id,
+      linkPartId: it.partId ?? null,
       partId: it.partId ?? null,
       partName: it.partName,
       partDescription: it.scopeOfWork ?? '',

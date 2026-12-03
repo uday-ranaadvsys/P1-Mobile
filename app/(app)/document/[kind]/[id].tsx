@@ -16,6 +16,7 @@ import { ErrorText } from '@/components/Text';
 import { ReturnSheet } from '@/features/approvals/components/ReturnSheet';
 import { formatMoney, formatQty, formatDate } from '@/lib/format';
 import { notify } from '@/lib/notify';
+import { guardIdcLink } from '@/lib/overOrder';
 import { useHide } from '@/lib/privacy';
 import { since } from '@/features/today/text';
 import { spacing, useColors, useThemed, type Colors } from '@/theme';
@@ -85,7 +86,9 @@ export default function Review() {
     setError(null);
     try {
       const said = lineRemarks ? { remarks: overall.trim() || undefined, itemRemarks: written(itemRemarks) } : {};
-      finished((await approveDocument(p.kind, p.id, confirmOverOrder, said)).message);
+      // A Sales Order made from an Inward DC that can no longer link: asked first ("Go back" approves nothing).
+      const done = await guardIdcLink((confirmIdcSkip) => approveDocument(p.kind, p.id, confirmOverOrder, said, confirmIdcSkip));
+      if (done) finished(done.message);
     } catch (e) {
       if (e instanceof ApiError && e.code === OVER_ORDER_CODE) {
         // More than ordered: show the lines, and send again if the user says "Approve anyway".

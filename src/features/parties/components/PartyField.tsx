@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
+import { PARTY_SIDE_HINT, type PartySide } from 'floman-shared/constants';
 import { PERMISSIONS } from 'floman-shared/permissions';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
@@ -81,6 +82,7 @@ export function PartyField({ label, kind, party, error, lock, listType, back, on
         visible={sheet}
         title={label}
         type={listType}
+        hint={listType ? PARTY_SIDE_HINT[listType as PartySide] : undefined}
         selectedId={party?.id}
         onPick={(p) => void pick(p)}
         // The full-screen form opens once the sheet has closed (a phone can't show two at once).

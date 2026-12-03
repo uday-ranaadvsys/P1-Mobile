@@ -4,7 +4,7 @@ import { toISODate } from '@/components/DateField';
 import type { Party } from '@/features/parties/api';
 import { addDays, PRIMARY } from '@/features/parties/places';
 import type { CustomFieldDefinition, QuotationItem } from '@/features/quotations/api';
-import { customPayload, lineFromItem, newLine, shipToIdOf, usedLines, type FormLine } from '@/features/quotations/form';
+import { customPayload, lineFromItem, linkKept, newLine, shipToIdOf, usedLines, type FormLine } from '@/features/quotations/form';
 import type { SalesOrder, SalesOrderItem } from '@/features/sales-orders/api';
 import type { Invoice } from './api';
 
@@ -116,7 +116,10 @@ export function lineProblem(lines: FormLine[], forApproval: boolean, doc = 'Invo
 /** The line as the server takes it (its Outward DCs and customer material, not sent, stay as they are). */
 const linePayload = (l: FormLine, exempt: boolean, fallbackUom: string) => ({
   ...(l.lineId && { lineId: l.lineId }),
-  soItemId: l.soItemId || null,
+  soItemId: linkKept(l) ? l.soItemId || null : null,
+  // Made from a DC / Inward DC line: sent back, or the server would drop the link.
+  ...(linkKept(l) && l.dcItemId && { dcItemId: l.dcItemId }),
+  ...(linkKept(l) && l.idcItemId && { idcItemId: l.idcItemId }),
   partName: l.partName.trim(),
   partCode: l.partCode || null,
   partId: l.partId,
@@ -208,6 +211,9 @@ const invoiceLine = (it: Invoice['items'] extends (infer T)[] | undefined ? T : 
   hsn: it.hsn ?? '',
   partCode: it.partCode ?? null,
   soItemId: keep ? it.soItemId ?? null : null,
+  dcItemId: keep ? it.dcItemId ?? null : null,
+  idcItemId: keep ? it.idcItemId ?? null : null,
+  linkPartId: keep && (it.soItemId || it.dcItemId || it.idcItemId) ? it.partId ?? null : null,
   // A line of its order: ticked (on this invoice).
   ...(keep && it.soItemId ? { selected: true } : {}),
 });
@@ -224,6 +230,7 @@ function orderLine(it: SalesOrderItem & { heldQty?: number | string; heldBy?: { 
     qty: shown(left),
     hsn: it.hsn ?? '',
     soItemId: it.id,
+    linkPartId: it.partId ?? null,
     selected: tick && left > 0,
     heldBy: it.heldBy ?? [],
   };

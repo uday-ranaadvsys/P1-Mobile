@@ -7,7 +7,7 @@ import { formatINR } from '@/lib/format';
 import { useHide } from '@/lib/privacy';
 import { spacing, type, useColors, useThemed, type Colors } from '@/theme';
 import type { Party } from '../api';
-import { balanceColor, contactLine, gstinText, PARTY_TYPE_LABEL } from '../text';
+import { balanceColor, BOTH_DOT, contactLine, gstinText, PARTY_TYPE_LABEL } from '../text';
 
 /**
  * One party as a row: an avatar, the name, its type and GSTIN, a warning when there is no contact, and what is
@@ -20,7 +20,7 @@ export function PartyRow({ party, onOpen, onActions }: { party: Party; onOpen: (
   const hide = useHide();
   const owed = party.balance ?? 0;
   const noContact = !party.contactPerson && !party.phone;
-  const dot = party.type === PARTY_TYPE.CUSTOMER ? colors.waitText : colors.faint;
+  const dot = party.type === PARTY_TYPE.CUSTOMER ? colors.waitText : party.type === PARTY_TYPE.BOTH ? BOTH_DOT : colors.faint;
   return (
     <Pressable
       onPress={onOpen}

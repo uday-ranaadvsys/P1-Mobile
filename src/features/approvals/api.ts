@@ -14,8 +14,8 @@ export type OverOrderDetails = { lines: { partName: string; ordered: number; tot
 /** What the approver wrote: an overall remark and a remark per line (by line id), on the kinds that take them. */
 export type ApproverRemarks = { remarks?: string; itemRemarks?: Record<string, string> };
 
-export const approveDocument = (kind: string, id: string, confirmOverOrder = false, said: ApproverRemarks = {}) =>
-  apiWithMessage<unknown>(`${documentPath(kind)}/${id}/approve`, { method: 'POST', body: { ...said, ...(confirmOverOrder && { confirmOverOrder }) } });
+export const approveDocument = (kind: string, id: string, confirmOverOrder = false, said: ApproverRemarks = {}, confirmIdcSkip = false) =>
+  apiWithMessage<unknown>(`${documentPath(kind)}/${id}/approve`, { method: 'POST', body: { ...said, ...(confirmOverOrder && { confirmOverOrder }), ...(confirmIdcSkip && { confirmIdcSkip }) } });
 
 export const returnDocument = (kind: string, id: string, remarks: string, itemRemarks?: Record<string, string>) =>
   apiWithMessage<unknown>(`${documentPath(kind)}/${id}/return`, { method: 'POST', body: { remarks, ...(itemRemarks && { itemRemarks }) } });

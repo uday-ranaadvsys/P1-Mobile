@@ -1,14 +1,14 @@
-import { PARTY_TYPE, PAYMENT_TYPE, PAYMENT_TYPE_LABEL } from 'floman-shared/constants';
+import { PARTY_TYPE_LABEL as TYPE_LABEL, PAYMENT_TYPE, PAYMENT_TYPE_LABEL } from 'floman-shared/constants';
 import { gstinOrUnregistered } from 'floman-shared/gst';
 import { formatMoney } from '@/lib/format';
 import type { Colors } from '@/theme';
 import type { Party, PartyAddress } from './api';
 
-/** What the two kinds of party are called on screen. */
-export const PARTY_TYPE_LABEL: Record<string, string> = {
-  [PARTY_TYPE.CUSTOMER]: 'Customer',
-  [PARTY_TYPE.VENDOR]: 'Vendor',
-};
+/** A party's type in words: Customer, Vendor or Both (shared/constants.ts). */
+export const PARTY_TYPE_LABEL: Record<string, string> = TYPE_LABEL;
+
+/** The dot of a party that is both (the web's violet). */
+export const BOTH_DOT = '#8B5CF6';
 
 export const gstinText = (party: { gstin: string | null }) => gstinOrUnregistered(party.gstin);
 

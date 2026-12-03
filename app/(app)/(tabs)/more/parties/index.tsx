@@ -19,7 +19,7 @@ import { useToggleParty } from '@/features/parties/useToggleParty';
 import { spacing, type, useColors, useThemed, type Colors } from '@/theme';
 
 /** The cards on the web's Vendors & Customers screen, as chips. */
-const FOCUS = { ALL: 'ALL', CUSTOMERS: 'CUSTOMERS', VENDORS: 'VENDORS' } as const;
+const FOCUS = { ALL: 'ALL', CUSTOMERS: 'CUSTOMERS', VENDORS: 'VENDORS', BOTH: 'BOTH' } as const;
 type Focus = (typeof FOCUS)[keyof typeof FOCUS];
 
 /**
@@ -56,6 +56,7 @@ export default function Parties() {
       listParties(pageParam, PAGINATION.DEFAULT_LIMIT, {
         search: search || undefined,
         type: type_,
+        both: focus === FOCUS.BOTH || undefined,
         status: filters.status,
         sort: filters.sort,
         gst: filters.gst !== LIST_FILTER.ALL ? filters.gst : undefined,
@@ -75,6 +76,7 @@ export default function Parties() {
     { key: FOCUS.ALL, label: 'All', count: stats?.total },
     { key: FOCUS.CUSTOMERS, label: 'Customers', count: stats?.customers },
     { key: FOCUS.VENDORS, label: 'Vendors', count: stats?.vendors },
+    { key: FOCUS.BOTH, label: 'Both', count: stats?.both },
   ];
 
   const open = (party: Party) => router.push({ pathname: '/more/parties/[id]', params: { id: party.id } });

@@ -12,7 +12,6 @@ import { useSession } from '@/features/auth/session';
 import { getDocumentLock } from '@/features/company/api';
 import { notify } from '@/lib/notify';
 import { cancelInwardDc, inwardDcEditCheck, restoreInwardDc, type InwardDc } from './api';
-import { AttachToSoSheet } from './components/AttachToSoSheet';
 import { isMade } from './text';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -22,7 +21,7 @@ const NAME = DOCUMENT_NAMES[DOCUMENT_TYPE.INWARD_DC];
 
 /**
  * What an Inward DC can do, as the web's ⋯ menu: Review edit (an edit waiting or returned, for an approver), Edit (a
- * draft; a made one after the server's check, its edit goes for approval), Attach to SO (standalone and made), View
+ * draft; a made one after the server's check, its edit goes for approval), View
  * history, Cancel (off while Outward DCs use its material; a reason is required) and Restore. There is no print layout,
  * so no PDF. `open(idc)` shows the menu; render `sheets` once on the screen.
  */
@@ -34,7 +33,6 @@ export function useIdcActions(options: { onHistory?: (idc: InwardDc) => void } =
   const [menu, setMenu] = useState(false);
   const [cancelFor, setCancelFor] = useState<InwardDc | null>(null);
   const [restoreFor, setRestoreFor] = useState<InwardDc | null>(null);
-  const [attachFor, setAttachFor] = useState<InwardDc | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // The company's "Lock Approved & Cancelled Docs": Edit (made) and Restore wait while it is on.
@@ -106,8 +104,6 @@ export function useIdcActions(options: { onHistory?: (idc: InwardDc) => void } =
           : { label: 'Edit', onPress: () => void editMade(idc) },
       );
     }
-    // Standalone and made: attach it to the customer's Sales Order once its PO comes.
-    if (canUpdate && !idc.soId && idc.status === INWARD_DC_STATUS.CREATED) list.push({ label: 'Attach to SO', onPress: () => setAttachFor(idc) });
     list.push({
       label: 'View history',
       onPress: () => (options.onHistory ? options.onHistory(idc) : router.push({ pathname: '/sales/inward-dcs/[id]', params: { id: idc.id, tab: 'history' } })),
@@ -162,14 +158,6 @@ export function useIdcActions(options: { onHistory?: (idc: InwardDc) => void } =
         onConfirm={(reason) => restoreFor && restore.mutate({ idc: restoreFor, reason })}
         onClose={() => setRestoreFor(null)}
       />
-      <AttachToSoSheet
-        idc={attachFor}
-        onClose={() => setAttachFor(null)}
-        onDone={() => {
-          if (attachFor) changed(attachFor.id);
-          setAttachFor(null);
-        }}
-      />
     </>
   );
 
@@ -180,7 +168,7 @@ export function useIdcActions(options: { onHistory?: (idc: InwardDc) => void } =
     },
     canReview,
     review,
-    /** The menu, the Cancel / Restore boxes and the Attach to SO panel: render once on the screen. */
+    /** The menu and the Cancel / Restore boxes: render once on the screen. */
     sheets,
   };
 }

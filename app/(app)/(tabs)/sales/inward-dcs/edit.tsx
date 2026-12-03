@@ -341,6 +341,7 @@ export default function InwardDcForm() {
             <PartyField
               label="Customer"
               kind={PARTY_TYPE.CUSTOMER}
+              listType={PARTY_TYPE.CUSTOMER}
               back={NAME}
               party={party}
               lock={wasMade && header.so ? `The customer comes from ${header.so.number}` : null}

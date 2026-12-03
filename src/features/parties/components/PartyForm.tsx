@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { OPENING_BALANCE_TYPE, PARTY_TYPE, PAYMENT_TYPE, PAYMENT_TYPE_LABEL, VALIDATION_REGEX } from 'floman-shared/constants';
+import { OPENING_BALANCE_TYPE, PARTY_TYPE, PAYMENT_TYPE, PAYMENT_TYPE_LABEL, VALIDATION_REGEX, sellsTo } from 'floman-shared/constants';
 import { GST_STATES, GSTIN_PROBLEM_MESSAGES, SUPPLY_TYPE, SUPPLY_TYPE_LABEL, SUPPLY_TYPES, gstinProblem, gstinStateMismatch, stateByName, type SupplyType } from 'floman-shared/gst';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -235,7 +235,7 @@ export function PartyForm({ id, back, onDone, onCancel, lockKind }: { id?: strin
   // The web form's own checks, in its words; the server checks the rest.
   const submit = () => {
     const next: Errors = {};
-    if (kind !== PARTY_TYPE.CUSTOMER && kind !== PARTY_TYPE.VENDOR) next.type = 'Please select a Party Type (Vendor or Customer)';
+    if (!([PARTY_TYPE.CUSTOMER, PARTY_TYPE.VENDOR, PARTY_TYPE.BOTH] as string[]).includes(kind)) next.type = 'Please select a Party Type (Vendor or Customer)';
     if (name.trim().length < 2) next.name = 'Legal / Business name must be at least 2 characters';
     if (city.trim().length < 2) next.city = 'City is required';
     if (!state) next.state = 'State is required for GST tax calculation';
@@ -288,7 +288,7 @@ export function PartyForm({ id, back, onDone, onCancel, lockKind }: { id?: strin
                     chooseKind(next);
                     setErrors((e) => ({ ...e, type: undefined }));
                   }}
-                  options={[PARTY_TYPE.CUSTOMER, PARTY_TYPE.VENDOR].map((t) => ({ value: t, label: PARTY_TYPE_LABEL[t]! }))}
+                  options={[PARTY_TYPE.CUSTOMER, PARTY_TYPE.VENDOR, PARTY_TYPE.BOTH].map((t) => ({ value: t, label: PARTY_TYPE_LABEL[t]! }))}
                 />
                 {errors.type ? <Text style={[styles.error, { color: colors.danger }]}>{errors.type}</Text> : null}
               </>
@@ -407,7 +407,7 @@ export function PartyForm({ id, back, onDone, onCancel, lockKind }: { id?: strin
         </View>
 
         {/* Sales only: a customer's usual supply type (Quotation, Sales Order, Proforma and Invoice start from it). */}
-        {kind === PARTY_TYPE.CUSTOMER ? (
+        {sellsTo(kind) ? (
           <View>
             <SectionHeader>Usual supply</SectionHeader>
             <FormCard>

@@ -115,6 +115,11 @@ export type FormLine = {
   quotationItemId?: string | null;
   /** Invoice lines made from a Sales Order: the order line it bills. */
   soItemId?: string | null;
+  /** The Outward DC / Inward DC line this invoice line was made from (on the web): sent back, so an edit keeps it. */
+  dcItemId?: string | null;
+  idcItemId?: string | null;
+  /** The part of the line it is linked to (Sales Order, DC or Inward DC): another part drops the link. */
+  linkPartId?: string | null;
   maxQty?: number;
   /** The customer declined this Quotation line: it is marked rejected on the Quotation (a Sales Order made from it). */
   rejected?: boolean;
@@ -158,6 +163,12 @@ export const withRateWithTax = (line: FormLine, rateWithTax: string): FormLine =
 
 /** A new GST rate on a line: the rate with GST is worked out again from the rate before GST. */
 export const withTaxRate = (line: FormLine, taxRate: number): FormLine => ({ ...line, taxRate, rateWithTax: shown(calculateWithTax(n(line.rate), taxRate)) });
+
+/**
+ * A line linked to a Sales Order, DC or Inward DC line keeps that line's part (the server refuses another): picking a
+ * different part drops the link; the same part keeps it (the web's rule, 2026-12-02).
+ */
+export const linkKept = (l: Pick<FormLine, 'partId' | 'linkPartId'>) => !l.linkPartId || l.partId === l.linkPartId;
 
 /** A part picked for a line: its name, unit, selling price and GST rate (the web's handleSelectCatalogItem). */
 export function withPart(line: FormLine, part: Part, fallbackRate: number): FormLine {
