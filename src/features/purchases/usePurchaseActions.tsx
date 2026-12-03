@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { DOCUMENT_EDIT_TEXT, INDENT_LINES_ON_CANCEL, TODAY_GROUP, type IndentLinesOnCancel } from 'floman-shared/constants';
+import { DOCUMENT_EDIT_TEXT, INDENT_LINES_ON_CANCEL, MENU_REASON, type IndentLinesOnCancel } from 'floman-shared/constants';
 import { DOCUMENT_TYPE } from 'floman-shared/documentTypes';
 import { PERMISSIONS } from 'floman-shared/permissions';
 import { PURCHASE_STATUS, RECEIVABLE_PURCHASE_STATUSES, SPEND_PURCHASE_STATUSES } from 'floman-shared/statuses';
@@ -17,6 +17,7 @@ import { notify } from '@/lib/notify';
 import { useColors } from '@/theme';
 import { cancelPurchase, purchaseEditCheck, restorePurchase, type Purchase } from './api';
 import { liveGrns } from './text';
+import { cancelEntry, convertEntry, duplicateEntry, editEntry, menuItem, notSentEntries, openReview, restoreEntry, reviewEntry } from '@/lib/documentMenu';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -28,11 +29,9 @@ const billLink = (p: Pick<Purchase, 'billAttachmentUrl' | 'attachmentPaths'>) =>
 };
 
 /**
- * What a Purchase can do, as the web's ⋯ menu: Edit (a draft, waiting or returned one; an approved or received one
- * after the server's check), Duplicate, Review & approve, Receive goods (GRN), View Scanned Bill, View history, Cancel
- * (waits for its GRNs) and Restore (a cancelled one). `open(purchase)` shows the menu; render `sheets` once on the
- * screen. Cancel asks for a reason and what happens to the items that came from indents; Restore asks for a reason
- * (optional). `onHistory`: where View history goes when the screen can show it itself (the detail's History tab).
+ * What a Purchase can do, as the web's ⋯ menu: Review, Edit, Duplicate, Convert, View Scanned Bill, View history, Restore, Cancel.
+ * An item that doesn't apply now is greyed with the reason (src/lib/documentMenu.ts). `open(doc)` shows the menu; render `sheets` once on the screen.
+ * `onHistory`: where View history goes when the screen can show it itself (the detail's History tab).
  */
 export function usePurchaseActions(options: { onHistory?: (purchase: Purchase) => void } = {}) {
   const router = useRouter();
@@ -53,7 +52,6 @@ export function usePurchaseActions(options: { onHistory?: (purchase: Purchase) =
   const canCreate = can(PERMISSIONS.PURCHASES.CREATE);
   const canUpdate = can(PERMISSIONS.PURCHASES.UPDATE);
   const canApprove = can(PERMISSIONS.PURCHASES.APPROVE);
-  const canReceive = can(PERMISSIONS.GRNS.CREATE);
 
   const changed = (id: string) => {
     void queryClient.invalidateQueries({ queryKey: ['purchases'] });
@@ -96,56 +94,33 @@ export function usePurchaseActions(options: { onHistory?: (purchase: Purchase) =
   });
 
   const actionsFor = (p: Purchase): SheetAction[] => {
-    const list: SheetAction[] = [];
-    const editable = ([PURCHASE_STATUS.DRAFT, PURCHASE_STATUS.PENDING_APPROVAL, PURCHASE_STATUS.RETURNED] as string[]).includes(p.status);
-    const approved = SPEND_PURCHASE_STATUSES.includes(p.status);
-    const reviewable = canApprove && (p.status === PURCHASE_STATUS.PENDING_APPROVAL || p.status === PURCHASE_STATUS.RETURNED);
+    const cancelled = p.status === PURCHASE_STATUS.CANCELLED;
     const live = liveGrns(p);
     const bill = billLink(p);
-    if (canUpdate && editable) list.push({ label: 'Edit', onPress: () => edit(p) });
-    if (canUpdate && approved) {
-      list.push(
-        locked
-          ? { label: 'Edit', onPress: () => undefined, disabled: true, hint: DOCUMENT_EDIT_TEXT.lockedHint('Purchases') }
-          : { label: 'Edit', onPress: () => void editApproved(p) },
-      );
-    }
-    if (canCreate) list.push({ label: 'Duplicate', onPress: () => router.push({ pathname: '/purchase/purchases/edit', params: { duplicateFrom: p.id } }) });
-    if (reviewable) {
-      list.push({
-        label: 'Review & approve',
-        onPress: () =>
-          router.push({
-            pathname: '/document/[kind]/[id]',
-            params: { kind: DOCUMENT_TYPE.PURCHASE, id: p.id, group: TODAY_GROUP.APPROVE, number: p.purchaseNumber, party: p.vendor?.name ?? '', date: p.createdAt ?? '' },
-          }),
-      });
-    }
-    // Approved and not fully received: goods still to come.
-    if (canReceive && RECEIVABLE_PURCHASE_STATUSES.includes(p.status)) {
-      list.push({ label: 'Receive goods (GRN)', onPress: () => router.push({ pathname: '/purchase/grns/edit', params: { fromPurchase: p.id } }) });
-    }
-    if (bill) list.push({ label: 'View Scanned Bill', onPress: () => void Linking.openURL(bill) });
-    list.push({
-      label: 'View history',
-      onPress: () => (options.onHistory ? options.onHistory(p) : router.push({ pathname: '/purchase/purchases/[id]', params: { id: p.id, tab: 'history' } })),
-    });
-    if (canApprove && p.status !== PURCHASE_STATUS.CANCELLED) {
-      list.push(
-        live.length
-          ? { label: 'Cancel Purchase', onPress: () => undefined, destructive: true, disabled: true, hint: DOCUMENT_EDIT_TEXT.cancelFirst(live) }
-          : { label: 'Cancel Purchase', destructive: true, onPress: () => { setError(null); setIndentLines(INDENT_LINES_ON_CANCEL.RELEASE); setCancelFor(p); } },
-      );
-    }
-    // Cancelled: back as a Draft with the same number, once the company's lock is off.
-    if (canUpdate && p.status === PURCHASE_STATUS.CANCELLED) {
-      list.push(
-        locked
-          ? { label: DOCUMENT_EDIT_TEXT.RESTORE, onPress: () => undefined, disabled: true, hint: DOCUMENT_EDIT_TEXT.RESTORE_LOCKED_HINT }
-          : { label: DOCUMENT_EDIT_TEXT.RESTORE, onPress: () => { setError(null); setRestoreFor(p); } },
-      );
-    }
-    return list;
+    const grnWhy = !RECEIVABLE_PURCHASE_STATUSES.includes(p.status) && (p.status === PURCHASE_STATUS.RECEIVED ? MENU_REASON.NOTHING_TO_RECEIVE : MENU_REASON.convertWhen('Purchase', 'approved'));
+    return [
+      ...reviewEntry(canApprove, () => openReview(DOCUMENT_TYPE.PURCHASE, { id: p.id, number: p.purchaseNumber, party: p.vendor?.name, date: p.createdAt }), p.status !== PURCHASE_STATUS.PENDING_APPROVAL && p.status !== PURCHASE_STATUS.RETURNED && MENU_REASON.REVIEW_ONLY_WAITING),
+      ...editEntry({
+        canUpdate,
+        cancelled: cancelled && 'Purchase',
+        direct: ([PURCHASE_STATUS.DRAFT, PURCHASE_STATUS.PENDING_APPROVAL, PURCHASE_STATUS.RETURNED] as string[]).includes(p.status),
+        onEdit: () => edit(p),
+        approved: SPEND_PURCHASE_STATUSES.includes(p.status),
+        locked,
+        docs: 'Purchases',
+        onEditApproved: () => void editApproved(p),
+      }),
+      ...duplicateEntry(canCreate, () => router.push({ pathname: '/purchase/purchases/edit', params: { duplicateFrom: p.id } })),
+      ...convertEntry(DOCUMENT_TYPE.PURCHASE, { GRN: { onPress: () => router.push({ pathname: '/purchase/grns/edit', params: { fromPurchase: p.id } }), why: grnWhy } }, can),
+      menuItem({ label: 'View Scanned Bill', onPress: () => bill && void Linking.openURL(bill) }, !bill && MENU_REASON.NO_BILL),
+      ...notSentEntries(),
+      {
+        label: 'View history',
+        onPress: () => (options.onHistory ? options.onHistory(p) : router.push({ pathname: '/purchase/purchases/[id]', params: { id: p.id, tab: 'history' } })),
+      },
+      ...restoreEntry(canUpdate, cancelled, 'Purchase', locked, () => { setError(null); setRestoreFor(p); }),
+      ...cancelEntry(canApprove, cancelled, () => { setError(null); setIndentLines(INDENT_LINES_ON_CANCEL.RELEASE); setCancelFor(p); }, live.length > 0 && DOCUMENT_EDIT_TEXT.cancelFirst(live)),
+    ];
   };
 
   // "Need to correct it? Edit keeps the same number." — in the Cancel box of an approved Purchase.

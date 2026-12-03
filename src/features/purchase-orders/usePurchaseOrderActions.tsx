@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { DOCUMENT_EDIT_TEXT, INDENT_LINES_ON_CANCEL, type IndentLinesOnCancel } from 'floman-shared/constants';
+import { DOCUMENT_EDIT_TEXT, INDENT_LINES_ON_CANCEL, MENU_REASON, type IndentLinesOnCancel } from 'floman-shared/constants';
+import { DOCUMENT_TYPE } from 'floman-shared/documentTypes';
 import { PERMISSIONS } from 'floman-shared/permissions';
+import { SHARE_TEXT } from 'floman-shared/share';
 import { PO_STATUS, RECEIVABLE_PO_STATUSES, SPEND_PO_STATUSES } from 'floman-shared/statuses';
 import { useState } from 'react';
 import { Alert, Pressable } from 'react-native';
@@ -17,14 +19,13 @@ import { sharePdf } from '@/lib/sharePdf';
 import { useColors } from '@/theme';
 import { cancelPurchaseOrder, purchaseOrderEditCheck, restorePurchaseOrder, type PurchaseOrder } from './api';
 import { liveGrns, pdfName } from './text';
+import { cancelEntry, convertEntry, duplicateEntry, editEntry, openReview, restoreEntry, reviewEntry, sendEntries } from '@/lib/documentMenu';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
- * What a Purchase Order can do, as the web's ⋯ menu: Edit (a draft or returned one; an approved or received one after
- * the server's check), Duplicate, Share PDF, View history, Cancel (waits for its GRNs) and Restore (a cancelled one).
- * `open(order)` shows the menu; render `sheets` once on the screen. Cancel asks for a reason and what happens to the
- * items that came from indents; Restore asks for a reason (optional).
+ * What a Purchase Order can do, as the web's ⋯ menu: Review, Edit, Duplicate, Convert, Share PDF, Send Email, Send WhatsApp, View history, Restore, Cancel.
+ * An item that doesn't apply now is greyed with the reason (src/lib/documentMenu.ts). `open(doc)` shows the menu; render `sheets` once on the screen.
  * `onHistory`: where View history goes when the screen can show it itself (the detail's History tab).
  */
 export function usePurchaseOrderActions(options: { onHistory?: (po: PurchaseOrder) => void } = {}) {
@@ -47,7 +48,6 @@ export function usePurchaseOrderActions(options: { onHistory?: (po: PurchaseOrde
   const canUpdate = can(PERMISSIONS.PURCHASE_ORDERS.UPDATE);
   // The server lets only someone who may approve cancel an order.
   const canCancel = can(PERMISSIONS.PURCHASE_ORDERS.APPROVE);
-  const canCreateGrn = can(PERMISSIONS.GRNS.CREATE);
 
   const changed = (id: string) => {
     void queryClient.invalidateQueries({ queryKey: ['purchase-orders'] });
@@ -103,46 +103,33 @@ export function usePurchaseOrderActions(options: { onHistory?: (po: PurchaseOrde
   });
 
   const actionsFor = (po: PurchaseOrder): SheetAction[] => {
-    const list: SheetAction[] = [];
-    const draftOrReturned = po.status === PO_STATUS.DRAFT || po.status === PO_STATUS.RETURNED;
-    const approved = SPEND_PO_STATUSES.includes(po.status);
+    const cancelled = po.status === PO_STATUS.CANCELLED;
     const live = liveGrns(po);
-    if (canUpdate && draftOrReturned) list.push({ label: 'Edit', onPress: () => edit(po) });
-    if (canUpdate && approved) {
-      list.push(
-        locked
-          ? { label: 'Edit', onPress: () => undefined, disabled: true, hint: DOCUMENT_EDIT_TEXT.lockedHint('Purchase Orders') }
-          : { label: 'Edit', onPress: () => void editApproved(po) },
-      );
-    }
-    if (canCreate && po.status !== PO_STATUS.DRAFT && po.status !== PO_STATUS.CANCELLED) {
-      list.push({ label: 'Duplicate', onPress: () => router.push({ pathname: '/purchase/purchase-orders/edit', params: { duplicateFrom: po.id } }) });
-    }
-    list.push({ label: 'Share PDF', onPress: () => void share(po) });
-    // Approved and not fully received: goods still to come (the web's Create GRN).
-    if (canCreateGrn && RECEIVABLE_PO_STATUSES.includes(po.status)) {
-      list.push({ label: 'Create GRN', onPress: () => router.push({ pathname: '/purchase/grns/edit', params: { fromPo: po.id } }) });
-    }
-    list.push({
-      label: 'View history',
-      onPress: () => (options.onHistory ? options.onHistory(po) : router.push({ pathname: '/purchase/purchase-orders/[id]', params: { id: po.id, tab: 'history' } })),
-    });
-    if (canCancel && po.status !== PO_STATUS.CANCELLED && po.status !== PO_STATUS.RECEIVED) {
-      list.push(
-        live.length
-          ? { label: 'Cancel Purchase Order', onPress: () => undefined, destructive: true, disabled: true, hint: DOCUMENT_EDIT_TEXT.cancelFirst(live) }
-          : { label: 'Cancel Purchase Order', destructive: true, onPress: () => { setError(null); setIndentLines(INDENT_LINES_ON_CANCEL.RELEASE); setCancelFor(po); } },
-      );
-    }
-    // Cancelled: back as a Draft with the same number, once the company's lock is off.
-    if (canUpdate && po.status === PO_STATUS.CANCELLED) {
-      list.push(
-        locked
-          ? { label: DOCUMENT_EDIT_TEXT.RESTORE, onPress: () => undefined, disabled: true, hint: DOCUMENT_EDIT_TEXT.RESTORE_LOCKED_HINT }
-          : { label: DOCUMENT_EDIT_TEXT.RESTORE, onPress: () => { setError(null); setRestoreFor(po); } },
-      );
-    }
-    return list;
+    const shareWhy = !SPEND_PO_STATUSES.includes(po.status) && SHARE_TEXT.APPROVE_FIRST;
+    const grnWhy = !RECEIVABLE_PO_STATUSES.includes(po.status) && (po.status === PO_STATUS.RECEIVED ? MENU_REASON.NOTHING_TO_RECEIVE : MENU_REASON.convertWhen('Purchase Order', 'approved'));
+    return [
+      ...reviewEntry(canCancel, () => openReview(DOCUMENT_TYPE.PURCHASE_ORDER, { id: po.id, number: po.poNumber, party: po.vendor?.name, date: po.createdAt }), po.status !== PO_STATUS.PENDING_APPROVAL && po.status !== PO_STATUS.RETURNED && MENU_REASON.REVIEW_ONLY_WAITING),
+      ...editEntry({
+        canUpdate,
+        cancelled: cancelled && 'Purchase Order',
+        direct: po.status === PO_STATUS.DRAFT || po.status === PO_STATUS.RETURNED,
+        onEdit: () => edit(po),
+        approved: SPEND_PO_STATUSES.includes(po.status),
+        locked,
+        docs: 'Purchase Orders',
+        onEditApproved: () => void editApproved(po),
+      }),
+      ...duplicateEntry(canCreate, () => router.push({ pathname: '/purchase/purchase-orders/edit', params: { duplicateFrom: po.id } }), (po.status === PO_STATUS.DRAFT || cancelled) && MENU_REASON.noDuplicate(cancelled ? 'cancelled Purchase Order' : 'draft')),
+      ...convertEntry(DOCUMENT_TYPE.PURCHASE_ORDER, { GRN: { onPress: () => router.push({ pathname: '/purchase/grns/edit', params: { fromPo: po.id } }), why: grnWhy } }, can),
+      { label: 'Share PDF', onPress: () => void share(po) },
+      ...sendEntries(DOCUMENT_TYPE.PURCHASE_ORDER, po.id, shareWhy),
+      {
+        label: 'View history',
+        onPress: () => (options.onHistory ? options.onHistory(po) : router.push({ pathname: '/purchase/purchase-orders/[id]', params: { id: po.id, tab: 'history' } })),
+      },
+      ...restoreEntry(canUpdate, cancelled, 'Purchase Order', locked, () => { setError(null); setRestoreFor(po); }),
+      ...cancelEntry(canCancel, cancelled, () => { setError(null); setIndentLines(INDENT_LINES_ON_CANCEL.RELEASE); setCancelFor(po); }, po.status === PO_STATUS.RECEIVED ? MENU_REASON.RECEIVED_CANT_CANCEL : live.length > 0 && DOCUMENT_EDIT_TEXT.cancelFirst(live)),
+    ];
   };
 
   // "Need to correct it? Edit keeps the same number." — in the Cancel box of an approved order.

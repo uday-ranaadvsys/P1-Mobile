@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { DOCUMENT_EDIT_TEXT } from 'floman-shared/constants';
+import { DOCUMENT_EDIT_TEXT, MENU_REASON } from 'floman-shared/constants';
+import { SHARE_DOCUMENT, SHARE_TEXT, canShareStatus } from 'floman-shared/share';
 import { DOCUMENT_NAMES, DOCUMENT_TYPE } from 'floman-shared/documentTypes';
 import { PERMISSIONS } from 'floman-shared/permissions';
-import { INVOICE_STATUS, PROFORMA_STATUS, SO_STATUS } from 'floman-shared/statuses';
+import { EDITABLE_PROFORMA_STATUSES, INVOICE_STATUS, PROFORMA_STATUS, SO_STATUS } from 'floman-shared/statuses';
 import { useState } from 'react';
 import { Alert, Pressable } from 'react-native';
 import { Text } from '@/components/AppText';
@@ -17,6 +18,7 @@ import { sharePdf } from '@/lib/sharePdf';
 import { useColors } from '@/theme';
 import { cancelProforma, proformaEditCheck, restoreProforma, type Proforma } from './api';
 import { APPROVED_PROFORMA_STATUSES, pdfName } from './text';
+import { cancelEntry, convertEntry, duplicateEntry, editEntry, openReview, restoreEntry, reviewEntry, sendEntries } from '@/lib/documentMenu';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -51,9 +53,9 @@ export function useConvertTargets() {
 }
 
 /**
- * What a Proforma can do, as the web's ⋯ menu: Edit (draft, waiting or returned; approved or converted after the
- * server's check), Convert to Sales Order / Invoice, Duplicate, Share PDF, View history, Cancel (waits for what it
- * became; a reason is required) and Restore. `open(proforma)` shows the menu; render `sheets` once on the screen.
+ * What a Proforma can do, as the web's ⋯ menu: Review, Edit, Duplicate, Convert (once), Share PDF, Send Email, Send WhatsApp, View history, Restore, Cancel.
+ * An item that doesn't apply now is greyed with the reason (src/lib/documentMenu.ts). `open(doc)` shows the menu; render `sheets` once on the screen.
+ * `onHistory`: where View history goes when the screen can show it itself (the detail's History tab).
  */
 export function useProformaActions(options: { onHistory?: (p: Proforma) => void } = {}) {
   const router = useRouter();
@@ -132,43 +134,43 @@ export function useProformaActions(options: { onHistory?: (p: Proforma) => void 
   });
 
   const actionsFor = (p: Proforma): SheetAction[] => {
-    const list: SheetAction[] = [];
-    const editable = [PROFORMA_STATUS.DRAFT, PROFORMA_STATUS.PENDING_APPROVAL, PROFORMA_STATUS.RETURNED].includes(p.status as never);
-    const approved = APPROVED_PROFORMA_STATUSES.includes(p.status);
+    const cancelled = p.status === PROFORMA_STATUS.CANCELLED;
     const live = liveConversions(p);
-    if (canUpdate && editable) list.push({ label: 'Edit', onPress: () => edit(p) });
-    if (canUpdate && approved) {
-      list.push(
-        locked
-          ? { label: 'Edit', onPress: () => undefined, disabled: true, hint: DOCUMENT_EDIT_TEXT.lockedHint('Proformas') }
-          : { label: 'Edit', onPress: () => void editApproved(p) },
-      );
-    }
-    for (const t of convertTargets(p)) list.push({ label: t.label, onPress: () => router.push({ pathname: t.pathname as never, params: t.params }) });
-    if (canCreate && p.status !== PROFORMA_STATUS.DRAFT && p.status !== PROFORMA_STATUS.CANCELLED) {
-      list.push({ label: 'Duplicate', onPress: () => router.push({ pathname: '/sales/proforma-invoices/edit', params: { duplicateFrom: p.id } }) });
-    }
-    list.push({ label: 'Share PDF', onPress: () => void share(p) });
-    list.push({
-      label: 'View history',
-      onPress: () => (options.onHistory ? options.onHistory(p) : router.push({ pathname: '/sales/proforma-invoices/[id]', params: { id: p.id, tab: 'history' } })),
-    });
-    if (canCancel && p.status !== PROFORMA_STATUS.CANCELLED) {
-      list.push(
-        live.length
-          ? { label: 'Cancel', onPress: () => undefined, destructive: true, disabled: true, hint: DOCUMENT_EDIT_TEXT.cancelFirst(live) }
-          : { label: 'Cancel', destructive: true, onPress: () => { setError(null); setCancelFor(p); } },
-      );
-    }
-    // Cancelled: back as a Draft with the same number, once the company's lock is off.
-    if (canUpdate && p.status === PROFORMA_STATUS.CANCELLED) {
-      list.push(
-        locked
-          ? { label: DOCUMENT_EDIT_TEXT.RESTORE, onPress: () => undefined, disabled: true, hint: DOCUMENT_EDIT_TEXT.RESTORE_LOCKED_HINT }
-          : { label: DOCUMENT_EDIT_TEXT.RESTORE, onPress: () => { setError(null); setRestoreFor(p); } },
-      );
-    }
-    return list;
+    const shareWhy = !canShareStatus(SHARE_DOCUMENT.PROFORMA_INVOICE, p.status) && SHARE_TEXT.APPROVE_FIRST;
+    // Approved: converts once. From a Quotation only a Sales Order, from a Sales Order only an Invoice.
+    const notNow = p.status === PROFORMA_STATUS.CONVERTED ? MENU_REASON.CONVERTED_ONCE : p.status !== PROFORMA_STATUS.APPROVED && MENU_REASON.convertWhen(NAME, 'approved');
+    return [
+      ...reviewEntry(canCancel, () => openReview(DOCUMENT_TYPE.PROFORMA_INVOICE, { id: p.id, number: p.proformaNumber, party: p.vendor?.name, date: p.createdAt }), p.status !== PROFORMA_STATUS.PENDING_APPROVAL && MENU_REASON.REVIEW_ONLY_WAITING),
+      ...editEntry({
+        canUpdate,
+        cancelled: cancelled && NAME,
+        direct: EDITABLE_PROFORMA_STATUSES.includes(p.status),
+        onEdit: () => edit(p),
+        approved: APPROVED_PROFORMA_STATUSES.includes(p.status),
+        locked,
+        docs: 'Proformas',
+        onEditApproved: () => void editApproved(p),
+      }),
+      ...duplicateEntry(canCreate, () => router.push({ pathname: '/sales/proforma-invoices/edit', params: { duplicateFrom: p.id } })),
+      ...convertEntry(DOCUMENT_TYPE.PROFORMA_INVOICE, {
+        SALES_ORDER: {
+          onPress: () => router.push({ pathname: '/sales/sales-orders/edit', params: p.quotationId ? { fromQuotation: p.quotationId, proforma: p.id } : { fromProforma: p.id } }),
+          why: notNow || (Boolean(p.salesOrderId) && MENU_REASON.PI_FROM_SO),
+        },
+        INVOICE: {
+          onPress: () => router.push({ pathname: '/sales/invoices/edit', params: p.salesOrderId ? { fromSo: p.salesOrderId, proforma: p.id } : { fromProforma: p.id } }),
+          why: notNow || (Boolean(p.quotationId) && MENU_REASON.PI_FROM_QUOTATION),
+        },
+      }, can),
+      { label: 'Share PDF', onPress: () => void share(p) },
+      ...sendEntries(DOCUMENT_TYPE.PROFORMA_INVOICE, p.id, shareWhy),
+      {
+        label: 'View history',
+        onPress: () => (options.onHistory ? options.onHistory(p) : router.push({ pathname: '/sales/proforma-invoices/[id]', params: { id: p.id, tab: 'history' } })),
+      },
+      ...restoreEntry(canUpdate, cancelled, NAME, locked, () => { setError(null); setRestoreFor(p); }),
+      ...cancelEntry(canCancel, cancelled, () => { setError(null); setCancelFor(p); }, live.length > 0 && DOCUMENT_EDIT_TEXT.cancelFirst(live)),
+    ];
   };
 
   // "Need to correct it? Edit keeps the same number." — in the Cancel box of an approved Proforma.

@@ -162,7 +162,7 @@ export default function PurchaseOrderDetail() {
         ) : null}
 
         {can(PERMISSIONS.GRNS.CREATE) && RECEIVABLE_PO_STATUSES.includes(po.status) ? (
-          <Button title="Create GRN" onPress={() => router.push({ pathname: '/purchase/grns/edit', params: { fromPo: po.id } })} />
+          <Button title="GRN" onPress={() => router.push({ pathname: '/purchase/grns/edit', params: { fromPo: po.id } })} />
         ) : null}
 
         <Button title="Share PDF" tone="secondary" onPress={() => void actions.share(po)} busy={actions.sharing} />

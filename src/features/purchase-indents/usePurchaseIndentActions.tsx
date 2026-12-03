@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { INDENT_LINES_ON_CANCEL, TODAY_GROUP, type IndentLinesOnCancel } from 'floman-shared/constants';
+import { INDENT_LINES_ON_CANCEL, MENU_REASON, TODAY_GROUP, type IndentLinesOnCancel } from 'floman-shared/constants';
 import { DOCUMENT_TYPE } from 'floman-shared/documentTypes';
 import { PERMISSIONS } from 'floman-shared/permissions';
 import { PURCHASE_INDENT_STATUS } from 'floman-shared/statuses';
@@ -12,13 +12,14 @@ import { useSession } from '@/features/auth/session';
 import { notify } from '@/lib/notify';
 import { cancelPurchaseIndent, type PurchaseIndent } from './api';
 import { CANCELLABLE, EDITABLE } from './text';
+import { cancelEntry, convertEntry, duplicateEntry, menuItem, notSentEntries, reviewEntry } from '@/lib/documentMenu';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
- * What a Purchase Indent can do, as the web's ⋯ menu: Edit (draft, returned or waiting), Duplicate, Approve & create PO
- * and Return for changes (open its Review screen), View history and Cancel (with what happens to its Indent lines).
- * `open(pr)` shows the menu; render `sheets` once on the screen. `review(pr)` opens the Approve / Return screen.
+ * What a Purchase Indent can do, as the web's ⋯ menu: Review, Edit, Duplicate, Convert, Open PO, View history, Cancel (with what happens to its Indent lines).
+ * `review(pr)` opens the Approve / Return screen.
+ * An item that doesn't apply now is greyed with the reason (src/lib/documentMenu.ts). `open(doc)` shows the menu; render `sheets` once on the screen.
  * `onHistory`: where View history goes when the screen can show it itself (the detail's History tab).
  */
 export function usePurchaseIndentActions(options: { onHistory?: (pr: PurchaseIndent) => void } = {}) {
@@ -65,19 +66,24 @@ export function usePurchaseIndentActions(options: { onHistory?: (pr: PurchaseInd
   });
 
   const actionsFor = (pr: PurchaseIndent): SheetAction[] => {
-    const list: SheetAction[] = [];
-    if (canCreate && EDITABLE.includes(pr.status)) list.push({ label: 'Edit', onPress: () => edit(pr) });
-    if (canCreate) list.push({ label: 'Duplicate', onPress: () => router.push({ pathname: '/purchase/purchase-indents/edit', params: { duplicateFrom: pr.id } }) });
-    if (approvable(pr)) list.push({ label: 'Approve & create PO', onPress: () => review(pr) });
-    if (returnable(pr)) list.push({ label: 'Return for changes', onPress: () => review(pr) });
-    list.push({
-      label: 'View history',
-      onPress: () => (options.onHistory ? options.onHistory(pr) : router.push({ pathname: '/purchase/purchase-indents/[id]', params: { id: pr.id, tab: 'history' } })),
-    });
-    if (canCreate && CANCELLABLE.includes(pr.status)) {
-      list.push({ label: 'Cancel', destructive: true, onPress: () => { setError(null); setIndentLines(INDENT_LINES_ON_CANCEL.CANCEL); setCancelFor(pr); } });
-    }
-    return list;
+    const cancelled = pr.status === PURCHASE_INDENT_STATUS.CANCELLED;
+    const waiting = pr.status === PURCHASE_INDENT_STATUS.PENDING_APPROVAL;
+    const po = pr.purchaseOrders?.[0];
+    return [
+      ...reviewEntry(canApprove, () => review(pr), !waiting ? MENU_REASON.REVIEW_ONLY_WAITING : !approvable(pr) && MENU_REASON.OWN_PR),
+      ...(canCreate
+        ? [menuItem({ label: 'Edit', onPress: () => edit(pr) }, cancelled ? MENU_REASON.editCancelled('Purchase Indent') : !EDITABLE.includes(pr.status) && MENU_REASON.PR_ON_PO)]
+        : []),
+      ...duplicateEntry(canCreate, () => router.push({ pathname: '/purchase/purchase-indents/edit', params: { duplicateFrom: pr.id } })),
+      ...convertEntry(DOCUMENT_TYPE.PURCHASE_INDENT, { PURCHASE_ORDER: { onPress: () => undefined, why: MENU_REASON.PR_MAKES_PO } }, can),
+      menuItem({ label: po ? `Open PO ${po.poNumber}` : 'Open PO', onPress: () => po && router.push({ pathname: '/purchase/purchase-orders/[id]', params: { id: po.id } }) }, !po && MENU_REASON.NO_PO_YET),
+      ...notSentEntries(),
+      {
+        label: 'View history',
+        onPress: () => (options.onHistory ? options.onHistory(pr) : router.push({ pathname: '/purchase/purchase-indents/[id]', params: { id: pr.id, tab: 'history' } })),
+      },
+      ...cancelEntry(canCreate, cancelled, () => { setError(null); setIndentLines(INDENT_LINES_ON_CANCEL.CANCEL); setCancelFor(pr); }, !CANCELLABLE.includes(pr.status) && MENU_REASON.PR_ON_PO),
+    ];
   };
 
   const sheets = (

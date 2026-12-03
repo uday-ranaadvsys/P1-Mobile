@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { DOCUMENT_EDIT_TEXT, PAYMENT_TYPE } from 'floman-shared/constants';
+import { DOCUMENT_EDIT_TEXT, MENU_REASON, PAYMENT_TYPE } from 'floman-shared/constants';
+import { SHARE_TEXT } from 'floman-shared/share';
 import { DOCUMENT_NAMES, DOCUMENT_TYPE } from 'floman-shared/documentTypes';
 import { PERMISSIONS } from 'floman-shared/permissions';
 import { INVOICE_STATUS } from 'floman-shared/statuses';
@@ -17,6 +18,7 @@ import { sharePdf } from '@/lib/sharePdf';
 import { useColors } from '@/theme';
 import { cancelInvoice, invoiceEditCheck, restoreInvoice, type Invoice } from './api';
 import { pdfName, takesPayment } from './text';
+import { cancelEntry, convertEntry, duplicateEntry, editEntry, menuItem, openReview, restoreEntry, reviewEntry, sendEntries } from '@/lib/documentMenu';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -28,9 +30,8 @@ export const liveNotes = (inv: Pick<Invoice, 'creditNotes'>): string[] =>
   (inv.creditNotes ?? []).filter((n) => n.status !== INVOICE_STATUS.CANCELLED).map((n) => n.noteNumber);
 
 /**
- * What an Invoice can do, as the web's ⋯ menu: Edit (a draft or returned one; an approved one after the server's
- * check), Duplicate, Share PDF, Receive (approved and not fully received), View history, Cancel (waits for its Credit
- * Notes; a reason is required) and Restore (a cancelled one). `open(invoice)` shows the menu; render `sheets` once.
+ * What an Invoice can do, as the web's ⋯ menu: Review, Edit, Duplicate, Convert, Record Payment, Share PDF, Send Email, Send WhatsApp, View history, Restore, Cancel.
+ * An item that doesn't apply now is greyed with the reason (src/lib/documentMenu.ts). `open(doc)` shows the menu; render `sheets` once on the screen.
  * `onHistory`: where View history goes when the screen can show it itself (the detail's History tab).
  */
 export function useInvoiceActions(options: { onHistory?: (inv: Invoice) => void } = {}) {
@@ -116,47 +117,37 @@ export function useInvoiceActions(options: { onHistory?: (inv: Invoice) => void 
   });
 
   const actionsFor = (inv: Invoice): SheetAction[] => {
-    const list: SheetAction[] = [];
-    const draftOrReturned = inv.status === INVOICE_STATUS.DRAFT || inv.status === INVOICE_STATUS.RETURNED;
+    const cancelled = inv.status === INVOICE_STATUS.CANCELLED;
     const approved = inv.status === INVOICE_STATUS.APPROVED;
     const live = liveNotes(inv);
-    if (canUpdate && draftOrReturned) list.push({ label: 'Edit', onPress: () => edit(inv) });
-    if (canUpdate && approved) {
-      list.push(
-        locked
-          ? { label: 'Edit', onPress: () => undefined, disabled: true, hint: DOCUMENT_EDIT_TEXT.lockedHint('invoices') }
-          : { label: 'Edit', onPress: () => void editApproved(inv) },
-      );
-    }
-    if (canCreate && inv.status !== INVOICE_STATUS.DRAFT && inv.status !== INVOICE_STATUS.CANCELLED) {
-      list.push({ label: 'Duplicate', onPress: () => router.push({ pathname: '/sales/invoices/edit', params: { duplicateFrom: inv.id } }) });
-    }
-    list.push({ label: 'Share PDF', onPress: () => void share(inv) });
-    if (canReceive && takesPayment(inv)) list.push({ label: 'Receive', onPress: () => receive(inv) });
-    // Approved: a Credit Note can be raised against it (the web's takesCreditNote).
-    if (can(PERMISSIONS.CREDIT_NOTES.CREATE) && inv.status === INVOICE_STATUS.APPROVED) {
-      list.push({ label: 'Create Credit Note', onPress: () => router.push({ pathname: '/sales/credit-notes/edit', params: { sourceId: inv.id } }) });
-    }
-    list.push({
-      label: 'View history',
-      onPress: () => (options.onHistory ? options.onHistory(inv) : router.push({ pathname: '/sales/invoices/[id]', params: { id: inv.id, tab: 'history' } })),
-    });
-    if (canCancel && inv.status !== INVOICE_STATUS.CANCELLED) {
-      list.push(
-        live.length
-          ? { label: 'Cancel', onPress: () => undefined, destructive: true, disabled: true, hint: DOCUMENT_EDIT_TEXT.cancelFirst(live) }
-          : { label: 'Cancel', destructive: true, onPress: () => { setError(null); setCancelFor(inv); } },
-      );
-    }
-    // Cancelled: back as a Draft with the same number, once the company's lock is off.
-    if (canUpdate && inv.status === INVOICE_STATUS.CANCELLED) {
-      list.push(
-        locked
-          ? { label: DOCUMENT_EDIT_TEXT.RESTORE, onPress: () => undefined, disabled: true, hint: DOCUMENT_EDIT_TEXT.RESTORE_LOCKED_HINT }
-          : { label: DOCUMENT_EDIT_TEXT.RESTORE, onPress: () => { setError(null); setRestoreFor(inv); } },
-      );
-    }
-    return list;
+    const shareWhy = !approved && SHARE_TEXT.APPROVE_FIRST;
+    const approveFirst = !approved && MENU_REASON.approveFirst(NAME);
+    return [
+      ...reviewEntry(canCancel, () => openReview(DOCUMENT_TYPE.INVOICE, { id: inv.id, number: inv.invoiceNumber, party: inv.vendor?.name, date: inv.createdAt }), inv.status !== INVOICE_STATUS.PENDING_APPROVAL && MENU_REASON.REVIEW_ONLY_WAITING),
+      ...editEntry({
+        canUpdate,
+        cancelled: cancelled && NAME,
+        direct: inv.status === INVOICE_STATUS.DRAFT || inv.status === INVOICE_STATUS.PENDING_APPROVAL || inv.status === INVOICE_STATUS.RETURNED,
+        onEdit: () => edit(inv),
+        approved,
+        locked,
+        docs: 'invoices',
+        onEditApproved: () => void editApproved(inv),
+      }),
+      ...duplicateEntry(canCreate, () => router.push({ pathname: '/sales/invoices/edit', params: { duplicateFrom: inv.id } })),
+      ...convertEntry(DOCUMENT_TYPE.INVOICE, {
+        CREDIT_NOTE: { onPress: () => router.push({ pathname: '/sales/credit-notes/edit', params: { sourceId: inv.id } }), why: !approved && MENU_REASON.convertWhen(NAME, 'approved') },
+      }, can),
+      ...(canReceive ? [menuItem({ label: 'Record Payment', onPress: () => receive(inv) }, approveFirst || (!takesPayment(inv) && MENU_REASON.FULLY_PAID))] : []),
+      { label: 'Share PDF', onPress: () => void share(inv) },
+      ...sendEntries(DOCUMENT_TYPE.INVOICE, inv.id, shareWhy),
+      {
+        label: 'View history',
+        onPress: () => (options.onHistory ? options.onHistory(inv) : router.push({ pathname: '/sales/invoices/[id]', params: { id: inv.id, tab: 'history' } })),
+      },
+      ...restoreEntry(canUpdate, cancelled, NAME, locked, () => { setError(null); setRestoreFor(inv); }),
+      ...cancelEntry(canCancel, cancelled, () => { setError(null); setCancelFor(inv); }, live.length > 0 && DOCUMENT_EDIT_TEXT.cancelFirst(live)),
+    ];
   };
 
   // "Need to correct it? Edit keeps the same number." — in the Cancel box of an approved invoice.

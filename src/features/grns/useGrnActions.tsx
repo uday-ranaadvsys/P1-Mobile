@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { DOCUMENT_EDIT_TEXT, TODAY_GROUP } from 'floman-shared/constants';
+import { DOCUMENT_EDIT_TEXT, MENU_REASON, PAYMENT_TYPE } from 'floman-shared/constants';
 import { DOCUMENT_TYPE } from 'floman-shared/documentTypes';
 import { PERMISSIONS } from 'floman-shared/permissions';
 import { GRN_STATUS, PAYABLE_GRN_STATUSES } from 'floman-shared/statuses';
@@ -18,14 +18,13 @@ import { sharePdf } from '@/lib/sharePdf';
 import { useColors } from '@/theme';
 import { cancelGrn, grnEditCheck, restoreGrn, type Grn } from './api';
 import { billFiles, pdfName } from './text';
+import { cancelEntry, convertEntry, duplicateEntry, editEntry, menuItem, notSentEntries, openReview, restoreEntry, reviewEntry } from '@/lib/documentMenu';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
- * What a GRN can do, as the web's ⋯ menu: Edit (a draft, waiting or returned one; an approved or received one after
- * the server's check), Duplicate, Share PDF, Review & approve, View Scanned Bill, View history, Cancel and Restore (a
- * cancelled one). `open(grn)` shows the menu; render `sheets` once on the screen. Cancel asks for a reason (stock is
- * taken back out); Restore asks for a reason (optional).
+ * What a GRN can do, as the web's ⋯ menu: Review, Edit, Duplicate, Convert, Record Payment, View Scanned Bill, Share PDF, View history, Restore, Cancel.
+ * An item that doesn't apply now is greyed with the reason (src/lib/documentMenu.ts). `open(doc)` shows the menu; render `sheets` once on the screen.
  * `onHistory`: where View history goes when the screen can show it itself (the detail's History tab).
  */
 export function useGrnActions(options: { onHistory?: (grn: Grn) => void } = {}) {
@@ -102,50 +101,37 @@ export function useGrnActions(options: { onHistory?: (grn: Grn) => void } = {}) 
   });
 
   const actionsFor = (grn: Grn): SheetAction[] => {
-    const list: SheetAction[] = [];
-    const draftOrWaiting = ([GRN_STATUS.DRAFT, GRN_STATUS.PENDING_APPROVAL, GRN_STATUS.RETURNED] as string[]).includes(grn.status);
+    const cancelled = grn.status === GRN_STATUS.CANCELLED;
     const approved = PAYABLE_GRN_STATUSES.includes(grn.status);
-    const reviewable = canApprove && (grn.status === GRN_STATUS.PENDING_APPROVAL || grn.status === GRN_STATUS.RETURNED);
-    const firstBill = billFiles(grn)[0];
-    if (canUpdate && draftOrWaiting) list.push({ label: 'Edit', onPress: () => edit(grn) });
-    if (canUpdate && approved) {
-      list.push(
-        locked
-          ? { label: 'Edit', onPress: () => undefined, disabled: true, hint: DOCUMENT_EDIT_TEXT.lockedHint('GRNs') }
-          : { label: 'Edit', onPress: () => void editApproved(grn) },
-      );
-    }
-    if (canCreate) list.push({ label: 'Duplicate', onPress: () => router.push({ pathname: '/purchase/grns/edit', params: { duplicateFrom: grn.id } }) });
-    list.push({ label: 'Share PDF', onPress: () => void share(grn) });
-    // An approved GRN: money claimed back from the vendor for goods returned or a price change.
-    if (can(PERMISSIONS.DEBIT_NOTES.CREATE) && approved) list.push({ label: 'Create Debit Note', onPress: () => router.push({ pathname: '/purchase/debit-notes/edit', params: { sourceId: grn.id } }) });
-    if (reviewable) {
-      list.push({
-        label: 'Review & approve',
-        onPress: () =>
-          router.push({
-            pathname: '/document/[kind]/[id]',
-            params: { kind: DOCUMENT_TYPE.GRN, id: grn.id, group: TODAY_GROUP.APPROVE, number: grn.grnNumber, party: grn.vendor?.name ?? '', date: grn.createdAt },
-          }),
-      });
-    }
-    if (firstBill?.url) list.push({ label: 'View Scanned Bill', onPress: () => void Linking.openURL(mediaSource(firstBill.url)?.uri ?? firstBill.url) });
-    list.push({
-      label: 'View history',
-      onPress: () => (options.onHistory ? options.onHistory(grn) : router.push({ pathname: '/purchase/grns/[id]', params: { id: grn.id, tab: 'history' } })),
-    });
-    if (canApprove && grn.status !== GRN_STATUS.CANCELLED) {
-      list.push({ label: 'Cancel GRN', destructive: true, onPress: () => { setError(null); setCancelFor(grn); } });
-    }
-    // Cancelled: back as a Draft with the same number, once the company's lock is off.
-    if (canUpdate && grn.status === GRN_STATUS.CANCELLED) {
-      list.push(
-        locked
-          ? { label: DOCUMENT_EDIT_TEXT.RESTORE, onPress: () => undefined, disabled: true, hint: DOCUMENT_EDIT_TEXT.RESTORE_LOCKED_HINT }
-          : { label: DOCUMENT_EDIT_TEXT.RESTORE, onPress: () => { setError(null); setRestoreFor(grn); } },
-      );
-    }
-    return list;
+    const firstBill = billFiles(grn)[0]?.url;
+    const approveFirst = !approved && MENU_REASON.approveFirst('GRN');
+    return [
+      ...reviewEntry(canApprove, () => openReview(DOCUMENT_TYPE.GRN, { id: grn.id, number: grn.grnNumber, party: grn.vendor?.name, date: grn.createdAt }), grn.status !== GRN_STATUS.PENDING_APPROVAL && grn.status !== GRN_STATUS.RETURNED && MENU_REASON.REVIEW_ONLY_WAITING),
+      ...editEntry({
+        canUpdate,
+        cancelled: cancelled && 'GRN',
+        direct: ([GRN_STATUS.DRAFT, GRN_STATUS.PENDING_APPROVAL, GRN_STATUS.RETURNED] as string[]).includes(grn.status),
+        onEdit: () => edit(grn),
+        approved,
+        locked,
+        docs: 'GRNs',
+        onEditApproved: () => void editApproved(grn),
+      }),
+      ...duplicateEntry(canCreate, () => router.push({ pathname: '/purchase/grns/edit', params: { duplicateFrom: grn.id } })),
+      ...convertEntry(DOCUMENT_TYPE.GRN, { DEBIT_NOTE: { onPress: () => router.push({ pathname: '/purchase/debit-notes/edit', params: { sourceId: grn.id } }), why: !approved && MENU_REASON.convertWhen('GRN', 'approved') } }, can),
+      ...(can(PERMISSIONS.PAYMENTS.CREATE)
+        ? [menuItem({ label: 'Record Payment', onPress: () => router.push({ pathname: '/ledger/payments/new', params: { type: PAYMENT_TYPE.PAYMENT, vendorId: grn.vendorId ?? '', documentId: grn.id } }) }, approveFirst || (!(Number(grn.balanceAmount) > 0) && MENU_REASON.FULLY_PAID))]
+        : []),
+      menuItem({ label: 'View Scanned Bill', onPress: () => firstBill && void Linking.openURL(mediaSource(firstBill)?.uri ?? firstBill) }, !firstBill && MENU_REASON.NO_BILL),
+      { label: 'Share PDF', onPress: () => void share(grn) },
+      ...notSentEntries(),
+      {
+        label: 'View history',
+        onPress: () => (options.onHistory ? options.onHistory(grn) : router.push({ pathname: '/purchase/grns/[id]', params: { id: grn.id, tab: 'history' } })),
+      },
+      ...restoreEntry(canUpdate, cancelled, 'GRN', locked, () => { setError(null); setRestoreFor(grn); }),
+      ...cancelEntry(canApprove, cancelled, () => { setError(null); setCancelFor(grn); }),
+    ];
   };
 
   // "Need to correct it? Edit keeps the same number." — in the Cancel box of an approved GRN.

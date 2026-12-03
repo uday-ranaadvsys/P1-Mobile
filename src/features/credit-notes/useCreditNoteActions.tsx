@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { DOCUMENT_EDIT_TEXT, TODAY_GROUP } from 'floman-shared/constants';
-import { DOCUMENT_TYPE } from 'floman-shared/documentTypes';
+import { DOCUMENT_EDIT_TEXT, MENU_REASON, NOTE_TYPE, PAYMENT_TYPE, TODAY_GROUP } from 'floman-shared/constants';
+import { NOTE_REFUND_TEXT } from 'floman-shared/notes';
+import { SHARE_TEXT } from 'floman-shared/share';
+import { DOCUMENT_NAMES, DOCUMENT_TYPE } from 'floman-shared/documentTypes';
 import { PERMISSIONS } from 'floman-shared/permissions';
 import { NOTE_STATUS } from 'floman-shared/statuses';
 import { useState } from 'react';
@@ -15,14 +17,14 @@ import { notify } from '@/lib/notify';
 import { sharePdf } from '@/lib/sharePdf';
 import { cancelCreditNote, creditNoteEditCheck, restoreCreditNote, type CreditNote } from './api';
 import { EDITABLE, pdfName } from './text';
+import { cancelEntry, convertEntry, editEntry, menuItem, restoreEntry, reviewEntry, sendEntries } from '@/lib/documentMenu';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
- * What a Credit Note can do, as the web's ⋯ menu: Edit (before it is approved; an approved one after the server's check),
- * Approve and Return for changes (open its Review screen), Share PDF, View history, Cancel and Restore.
- * `open(note)` shows the menu; render `sheets` once on the screen. `onHistory`: where View history goes when the screen
- * can show it itself (the detail's History tab).
+ * What a Credit Note can do, as the web's ⋯ menu: Review, Edit, Convert, Refund to Customer, Share PDF, Send Email, Send WhatsApp, View history, Restore, Cancel.
+ * An item that doesn't apply now is greyed with the reason (src/lib/documentMenu.ts). `open(doc)` shows the menu; render `sheets` once on the screen.
+ * `onHistory`: where View history goes when the screen can show it itself (the detail's History tab).
  */
 export function useCreditNoteActions(options: { onHistory?: (note: CreditNote) => void } = {}) {
   const router = useRouter();
@@ -108,32 +110,36 @@ export function useCreditNoteActions(options: { onHistory?: (note: CreditNote) =
   const returnable = (note: CreditNote) => canApprove && note.status === NOTE_STATUS.PENDING_APPROVAL;
 
   const actionsFor = (note: CreditNote): SheetAction[] => {
-    const list: SheetAction[] = [];
-    if (canUpdate && EDITABLE.includes(note.status)) list.push({ label: 'Edit', onPress: () => edit(note) });
-    if (canUpdate && note.status === NOTE_STATUS.APPROVED) {
-      list.push(
-        locked
-          ? { label: 'Edit', onPress: () => undefined, disabled: true, hint: DOCUMENT_EDIT_TEXT.lockedHint('Credit Notes') }
-          : { label: 'Edit', onPress: () => void editApproved(note) },
-      );
-    }
-    if (approvable(note) && note.status === NOTE_STATUS.PENDING_APPROVAL) list.push({ label: 'Approve', onPress: () => review(note) });
-    if (returnable(note)) list.push({ label: 'Return for changes', onPress: () => review(note) });
-    list.push({ label: 'Share PDF', onPress: () => void share(note) });
-    list.push({
-      label: 'View history',
-      onPress: () => (options.onHistory ? options.onHistory(note) : router.push({ pathname: '/sales/credit-notes/[id]', params: { id: note.id, tab: 'history' } })),
-    });
-    if (canApprove && note.status !== NOTE_STATUS.CANCELLED) list.push({ label: 'Cancel', destructive: true, onPress: () => { setError(null); setCancelFor(note); } });
-    // Cancelled: back as a Draft with the same number, once the company's lock is off.
-    if (canUpdate && note.status === NOTE_STATUS.CANCELLED) {
-      list.push(
-        locked
-          ? { label: DOCUMENT_EDIT_TEXT.RESTORE, onPress: () => undefined, disabled: true, hint: DOCUMENT_EDIT_TEXT.RESTORE_LOCKED_HINT }
-          : { label: DOCUMENT_EDIT_TEXT.RESTORE, onPress: () => { setError(null); setRestoreFor(note); } },
-      );
-    }
-    return list;
+    const cancelled = note.status === NOTE_STATUS.CANCELLED;
+    const approved = note.status === NOTE_STATUS.APPROVED;
+    const shareWhy = !approved && SHARE_TEXT.APPROVE_FIRST;
+    const payBackWhy = !approved ? MENU_REASON.approveFirst('Credit Note') : !(Number(note.unappliedAmount) > 0) && MENU_REASON.NOTHING_TO_PAY_BACK;
+    return [
+      ...reviewEntry(canApprove, () => review(note), !returnable(note) && MENU_REASON.REVIEW_ONLY_WAITING),
+      ...editEntry({
+        canUpdate,
+        cancelled: cancelled && 'Credit Note',
+        direct: EDITABLE.includes(note.status),
+        onEdit: () => edit(note),
+        approved,
+        locked,
+        docs: 'Credit Notes',
+        onEditApproved: () => void editApproved(note),
+      }),
+      ...convertEntry(DOCUMENT_TYPE.CREDIT_NOTE, {}, can, MENU_REASON.noteMadeFrom('Credit Note', DOCUMENT_NAMES[DOCUMENT_TYPE.INVOICE])),
+      // What is left of it, paid back (a refund linked to this note).
+      ...(can(PERMISSIONS.PAYMENTS.CREATE)
+        ? [menuItem({ label: NOTE_REFUND_TEXT[NOTE_TYPE.CREDIT].label, onPress: () => router.push({ pathname: '/ledger/payments/new', params: { type: PAYMENT_TYPE.PAYMENT, vendorId: note.vendorId ?? '', documentId: note.id, refund: '1' } }) }, payBackWhy)]
+        : []),
+      { label: 'Share PDF', onPress: () => void share(note) },
+      ...sendEntries(DOCUMENT_TYPE.CREDIT_NOTE, note.id, shareWhy),
+      {
+        label: 'View history',
+        onPress: () => (options.onHistory ? options.onHistory(note) : router.push({ pathname: '/sales/credit-notes/[id]', params: { id: note.id, tab: 'history' } })),
+      },
+      ...restoreEntry(canUpdate, cancelled, 'Credit Note', locked, () => { setError(null); setRestoreFor(note); }),
+      ...cancelEntry(canApprove, cancelled, () => { setError(null); setCancelFor(note); }),
+    ];
   };
 
   const sheets = (

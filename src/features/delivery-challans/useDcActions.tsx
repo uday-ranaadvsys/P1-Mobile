@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { DOCUMENT_EDIT_TEXT } from 'floman-shared/constants';
+import { DC_TYPE, DOCUMENT_EDIT_TEXT, MENU_REASON } from 'floman-shared/constants';
+import { SHARE_DOCUMENT, SHARE_TEXT, canShareStatus } from 'floman-shared/share';
 import { DOCUMENT_NAMES, DOCUMENT_TYPE } from 'floman-shared/documentTypes';
 import { PERMISSIONS } from 'floman-shared/permissions';
 import { DC_STATUS } from 'floman-shared/statuses';
@@ -14,7 +15,8 @@ import { getDocumentLock } from '@/features/company/api';
 import { notify } from '@/lib/notify';
 import { sharePdf } from '@/lib/sharePdf';
 import { cancelDeliveryChallan, dcEditCheck, restoreDeliveryChallan, type DeliveryChallan } from './api';
-import { EDITABLE_AFTER_SENT, pdfName } from './text';
+import { pdfName } from './text';
+import { cancelEntry, convertEntry, duplicateEntry, editEntry, openReview, restoreEntry, reviewEntry, sendEntries } from '@/lib/documentMenu';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -22,11 +24,10 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const NAME = DOCUMENT_NAMES[DOCUMENT_TYPE.DELIVERY_CHALLAN];
 
 /**
- * What an Outward DC can do, as the web's ⋯ menu: Edit (a draft; a sent one after the server's check, its edit waits
- * for approval), Duplicate, Share PDF, View history, Cancel (waits for the invoices that use it; a reason is
- * required) and Restore (a cancelled one). `open(dc)` shows the menu; render `sheets` once on the screen.
- * `onHistory`: where View history goes when the screen can show it itself (the detail's History tab).
+ * What an Outward DC can do, as the web's ⋯ menu: Review, Edit, Duplicate, Convert, Share PDF, Send Email, Send WhatsApp, View history, Restore, Cancel.
  * `usedOn`: the live invoices using the DC (the detail does not know them: the list sends them per row).
+ * An item that doesn't apply now is greyed with the reason (src/lib/documentMenu.ts). `open(doc)` shows the menu; render `sheets` once on the screen.
+ * `onHistory`: where View history goes when the screen can show it itself (the detail's History tab).
  */
 export function useDcActions(options: { onHistory?: (dc: DeliveryChallan) => void } = {}) {
   const router = useRouter();
@@ -103,43 +104,38 @@ export function useDcActions(options: { onHistory?: (dc: DeliveryChallan) => voi
   });
 
   const actionsFor = (dc: DeliveryChallan): SheetAction[] => {
-    const list: SheetAction[] = [];
-    const sent = EDITABLE_AFTER_SENT.includes(dc.status);
+    const cancelled = dc.status === DC_STATUS.CANCELLED;
     const usedOn = dc.usedOnInvoices ?? [];
-    if (canUpdate && dc.status === DC_STATUS.DRAFT) list.push({ label: 'Edit', onPress: () => edit(dc) });
-    if (canUpdate && sent) {
-      list.push(
-        locked
-          ? { label: 'Edit', onPress: () => undefined, disabled: true, hint: DOCUMENT_EDIT_TEXT.lockedHint('Outward DCs') }
-          : { label: 'Edit', onPress: () => void editSent(dc) },
-      );
-    }
-    if (canCreate && dc.status !== DC_STATUS.CANCELLED) {
-      list.push({ label: 'Duplicate', onPress: () => router.push({ pathname: '/sales/delivery-challans/edit', params: { duplicateFrom: dc.id } }) });
-    }
-    // Something left to bill: an invoice can be made from it.
-    if (can(PERMISSIONS.INVOICES.CREATE) && dc.canInvoice) list.push({ label: 'Create Invoice', onPress: () => router.push({ pathname: '/sales/invoices/edit', params: { fromDc: dc.id } }) });
-    list.push({ label: 'Share PDF', onPress: () => void share(dc) });
-    list.push({
-      label: 'View history',
-      onPress: () => (options.onHistory ? options.onHistory(dc) : router.push({ pathname: '/sales/delivery-challans/[id]', params: { id: dc.id, tab: 'history' } })),
-    });
-    if (canCancel && dc.status !== DC_STATUS.CANCELLED) {
-      list.push(
-        usedOn.length
-          ? { label: 'Cancel', onPress: () => undefined, destructive: true, disabled: true, hint: DOCUMENT_EDIT_TEXT.cancelFirst(usedOn) }
-          : { label: 'Cancel', destructive: true, onPress: () => { setError(null); setCancelFor(dc); } },
-      );
-    }
-    // Cancelled: back as a Draft with the same number, once the company's lock is off.
-    if (canUpdate && dc.status === DC_STATUS.CANCELLED) {
-      list.push(
-        locked
-          ? { label: DOCUMENT_EDIT_TEXT.RESTORE, onPress: () => undefined, disabled: true, hint: DOCUMENT_EDIT_TEXT.RESTORE_LOCKED_HINT }
-          : { label: DOCUMENT_EDIT_TEXT.RESTORE, onPress: () => { setError(null); setRestoreFor(dc); } },
-      );
-    }
-    return list;
+    const shareWhy = !canShareStatus(SHARE_DOCUMENT.DELIVERY_CHALLAN, dc.status) && SHARE_TEXT.APPROVE_FIRST;
+    // Can it be invoiced at all now (status), and is anything left (the server's canInvoice)?
+    const invoiceable = dc.type === DC_TYPE.RETURNABLE
+      ? ([DC_STATUS.PENDING_RETURN, DC_STATUS.PARTIALLY_RETURNED, DC_STATUS.FULLY_RETURNED] as string[]).includes(dc.status)
+      : dc.status === DC_STATUS.CREATED;
+    return [
+      ...reviewEntry(canCancel, () => openReview(DOCUMENT_TYPE.DELIVERY_CHALLAN, { id: dc.id, number: dc.dcNumber, party: dc.vendor?.name, date: dc.createdAt }), dc.status !== DC_STATUS.PENDING_APPROVAL && dc.status !== DC_STATUS.RETURNED && MENU_REASON.REVIEW_ONLY_WAITING),
+      ...editEntry({
+        canUpdate,
+        cancelled: cancelled && NAME,
+        direct: dc.status === DC_STATUS.DRAFT,
+        onEdit: () => edit(dc),
+        approved: true,
+        locked,
+        docs: 'Outward DCs',
+        onEditApproved: () => void editSent(dc),
+      }),
+      ...duplicateEntry(canCreate, () => router.push({ pathname: '/sales/delivery-challans/edit', params: { duplicateFrom: dc.id } })),
+      ...convertEntry(DOCUMENT_TYPE.DELIVERY_CHALLAN, {
+        INVOICE: { onPress: () => router.push({ pathname: '/sales/invoices/edit', params: { fromDc: dc.id } }), why: !invoiceable ? MENU_REASON.invoiceNotNow(NAME) : !dc.canInvoice && MENU_REASON.NOTHING_TO_INVOICE },
+      }, can),
+      { label: 'Share PDF', onPress: () => void share(dc) },
+      ...sendEntries(DOCUMENT_TYPE.DELIVERY_CHALLAN, dc.id, shareWhy),
+      {
+        label: 'View history',
+        onPress: () => (options.onHistory ? options.onHistory(dc) : router.push({ pathname: '/sales/delivery-challans/[id]', params: { id: dc.id, tab: 'history' } })),
+      },
+      ...restoreEntry(canUpdate, cancelled, NAME, locked, () => { setError(null); setRestoreFor(dc); }),
+      ...cancelEntry(canCancel, cancelled, () => { setError(null); setCancelFor(dc); }, usedOn.length > 0 && DOCUMENT_EDIT_TEXT.cancelFirst(usedOn)),
+    ];
   };
 
   const sheets = (

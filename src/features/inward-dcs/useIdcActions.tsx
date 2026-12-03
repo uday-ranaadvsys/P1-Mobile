@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { DOCUMENT_EDIT_TEXT, IDC_CONVERT_TEXT, TODAY_GROUP } from 'floman-shared/constants';
+import { DOCUMENT_EDIT_TEXT, IDC_CONVERT_TEXT, MENU_REASON, TODAY_GROUP } from 'floman-shared/constants';
 import { DOCUMENT_NAMES, DOCUMENT_TYPE } from 'floman-shared/documentTypes';
 import { PERMISSIONS } from 'floman-shared/permissions';
 import { INWARD_DC_STATUS } from 'floman-shared/statuses';
@@ -14,6 +14,7 @@ import { notify } from '@/lib/notify';
 import { cancelInwardDc, inwardDcEditCheck, restoreInwardDc, type InwardDc } from './api';
 import { idcLinesLeft, idcSalesOrderOf, loadIdcForConvert } from './convert';
 import { isMade } from './text';
+import { cancelEntry, convertEntry, duplicateEntry, editEntry, restoreEntry, reviewEntry } from '@/lib/documentMenu';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -21,10 +22,9 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const NAME = DOCUMENT_NAMES[DOCUMENT_TYPE.INWARD_DC];
 
 /**
- * What an Inward DC can do, as the web's ⋯ menu: Review edit (an edit waiting or returned, for an approver), Edit (a
- * draft; a made one after the server's check, its edit goes for approval), View
- * history, Cancel (off while Outward DCs use its material; a reason is required) and Restore. There is no print layout,
- * so no PDF. `open(idc)` shows the menu; render `sheets` once on the screen.
+ * What an Inward DC can do, as the web's ⋯ menu: Review, Edit, Convert, Duplicate, View history, Cancel, Restore. There is no print yet, so Share PDF and Send are greyed.
+ * An item that doesn't apply now is greyed with the reason (src/lib/documentMenu.ts). `open(doc)` shows the menu; render `sheets` once on the screen.
+ * `onHistory`: where View history goes when the screen can show it itself (the detail's History tab).
  */
 export function useIdcActions(options: { onHistory?: (idc: InwardDc) => void } = {}) {
   const router = useRouter();
@@ -108,43 +108,40 @@ export function useIdcActions(options: { onHistory?: (idc: InwardDc) => void } =
   };
 
   const actionsFor = (idc: InwardDc): SheetAction[] => {
-    const list: SheetAction[] = [];
+    const cancelled = idc.status === INWARD_DC_STATUS.CANCELLED;
     const usedOn = idc.usedOnDcs ?? [];
-    if (canReview(idc)) list.push({ label: 'Review edit', onPress: () => review(idc) });
-    if (canUpdate && idc.status === INWARD_DC_STATUS.DRAFT) list.push({ label: 'Edit', onPress: () => edit(idc) });
-    if (canUpdate && isMade(idc.status)) {
-      list.push(
-        locked
-          ? { label: 'Edit', onPress: () => undefined, disabled: true, hint: DOCUMENT_EDIT_TEXT.lockedHint('Inward DCs') }
-          : { label: 'Edit', onPress: () => void editMade(idc) },
-      );
-    }
-    // Created: it can become a Sales Order (once, standalone), an Invoice or an Outward DC.
-    if (idc.status === INWARD_DC_STATUS.CREATED) {
-      if (!idc.soId && can(PERMISSIONS.SALES_ORDERS.CREATE)) list.push({ label: 'Convert to SO', onPress: () => void convert(idc, 'so') });
-      if (can(PERMISSIONS.INVOICES.CREATE)) list.push({ label: 'Convert to Invoice', onPress: () => void convert(idc, 'invoice') });
-      if (can(PERMISSIONS.DELIVERY_CHALLANS.CREATE)) list.push({ label: `Convert to ${DOCUMENT_NAMES[DOCUMENT_TYPE.DELIVERY_CHALLAN]}`, onPress: () => void convert(idc, 'dc') });
-    }
-    list.push({
-      label: 'View history',
-      onPress: () => (options.onHistory ? options.onHistory(idc) : router.push({ pathname: '/sales/inward-dcs/[id]', params: { id: idc.id, tab: 'history' } })),
-    });
-    if (canApprove && idc.status !== INWARD_DC_STATUS.CANCELLED) {
-      list.push(
-        usedOn.length
-          ? // Its material is on Outward DCs: off until those are cancelled (the server refuses it too).
-            { label: 'Cancel', onPress: () => undefined, destructive: true, disabled: true, hint: DOCUMENT_EDIT_TEXT.cancelFirst(usedOn) }
-          : { label: 'Cancel', destructive: true, onPress: () => { setError(null); setCancelFor(idc); } },
-      );
-    }
-    if (canUpdate && idc.status === INWARD_DC_STATUS.CANCELLED) {
-      list.push(
-        locked
-          ? { label: DOCUMENT_EDIT_TEXT.RESTORE, onPress: () => undefined, disabled: true, hint: DOCUMENT_EDIT_TEXT.RESTORE_LOCKED_HINT }
-          : { label: DOCUMENT_EDIT_TEXT.RESTORE, onPress: () => { setError(null); setRestoreFor(idc); } },
-      );
-    }
-    return list;
+    const notCreated = idc.status !== INWARD_DC_STATUS.CREATED && MENU_REASON.convertWhen(NAME, 'Created');
+    // No Inward DC print yet: shown greyed, without a reason, as on the web.
+    const noPrint = (label: string): SheetAction => ({ label, onPress: () => undefined, disabled: true });
+    return [
+      ...reviewEntry(canApprove, () => review(idc), !canReview(idc) && MENU_REASON.REVIEW_ONLY_WAITING),
+      ...editEntry({
+        canUpdate,
+        cancelled: cancelled && NAME,
+        direct: idc.status === INWARD_DC_STATUS.DRAFT,
+        onEdit: () => edit(idc),
+        approved: isMade(idc.status),
+        locked,
+        docs: 'Inward DCs',
+        onEditApproved: () => void editMade(idc),
+      }),
+      // To a Sales Order only when standalone; an Invoice / Outward DC at what each line has left.
+      ...convertEntry(DOCUMENT_TYPE.INWARD_DC, {
+        SALES_ORDER: { onPress: () => void convert(idc, 'so'), why: notCreated || (Boolean(idc.soId) && MENU_REASON.hasSalesOrder(idc.salesOrder?.soNumber ?? '')) },
+        INVOICE: { onPress: () => void convert(idc, 'invoice'), why: notCreated },
+        DELIVERY_CHALLAN: { onPress: () => void convert(idc, 'dc'), why: notCreated },
+      }, can),
+      ...duplicateEntry(can(PERMISSIONS.INWARD_DCS.CREATE), () => router.push({ pathname: '/sales/inward-dcs/edit', params: { duplicateFrom: idc.id } })),
+      noPrint('Share PDF'),
+      noPrint('Send Email'),
+      noPrint('Send WhatsApp'),
+      {
+        label: 'View history',
+        onPress: () => (options.onHistory ? options.onHistory(idc) : router.push({ pathname: '/sales/inward-dcs/[id]', params: { id: idc.id, tab: 'history' } })),
+      },
+      ...cancelEntry(canApprove, cancelled, () => { setError(null); setCancelFor(idc); }, usedOn.length > 0 && DOCUMENT_EDIT_TEXT.cancelFirst(usedOn)),
+      ...restoreEntry(canUpdate, cancelled, NAME, locked, () => { setError(null); setRestoreFor(idc); }),
+    ];
   };
 
   const sheets = (

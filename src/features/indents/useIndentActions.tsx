@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { DOCUMENT_EDIT_TEXT } from 'floman-shared/constants';
+import { DOCUMENT_EDIT_TEXT, MENU_REASON } from 'floman-shared/constants';
+import { DOCUMENT_TYPE } from 'floman-shared/documentTypes';
 import { PERMISSIONS } from 'floman-shared/permissions';
 import { INDENT_STATUS } from 'floman-shared/statuses';
 import { useState } from 'react';
@@ -12,13 +13,14 @@ import { getDocumentLock } from '@/features/company/api';
 import { notify } from '@/lib/notify';
 import { cancelIndent, restoreIndent, returnIndent, submitIndent, type Indent } from './api';
 import { hasOrders, WAITING_STATUSES, WITH_REQUESTER } from './text';
+import { cancelEntry, convertEntry, duplicateEntry, editEntry, menuItem, notSentEntries, restoreEntry } from '@/lib/documentMenu';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
- * What an Indent can do, as the web's ⋯ menu: Edit and Submit (a draft; Edit also on a returned one), Duplicate, Order
- * in Manage Indents, Return for changes, View history, Cancel (waits while its lines are ordered) and Restore.
- * `open(indent)` shows the menu; render `sheets` once on the screen. `submit(indent)` is also used by the detail's button.
+ * What an Indent can do, as the web's ⋯ menu: Edit, Submit Indent, Return for changes, Duplicate, Convert, View history, Restore, Cancel.
+ * `submit(indent)` is also used by the detail's button.
+ * An item that doesn't apply now is greyed with the reason (src/lib/documentMenu.ts). `open(doc)` shows the menu; render `sheets` once on the screen.
  * `onHistory`: where View history goes when the screen can show it itself (the detail's History tab).
  */
 export function useIndentActions(options: { onHistory?: (indent: Indent) => void } = {}) {
@@ -93,34 +95,38 @@ export function useIndentActions(options: { onHistory?: (indent: Indent) => void
   });
 
   const actionsFor = (indent: Indent): SheetAction[] => {
-    const list: SheetAction[] = [];
-    if (canUpdate && WITH_REQUESTER.includes(indent.status)) list.push({ label: 'Edit', onPress: () => edit(indent) });
-    if (canCreate && indent.status === INDENT_STATUS.DRAFT) list.push({ label: 'Submit Indent', onPress: () => submit.mutate(indent) });
-    if (canCreate && indent.status !== INDENT_STATUS.DRAFT && indent.status !== INDENT_STATUS.CANCELLED) {
-      list.push({ label: 'Duplicate', onPress: () => router.push({ pathname: '/purchase/indents/edit', params: { duplicateFrom: indent.id } }) });
-    }
-    if (canOrder && WAITING_STATUSES.includes(indent.status)) list.push({ label: 'Order in Manage Indents', onPress: () => orderIn(indent) });
-    if (canReturn && indent.status === INDENT_STATUS.SUBMITTED) list.push({ label: 'Return for changes', onPress: () => { setError(null); setReturnFor(indent); } });
-    list.push({
-      label: 'View history',
-      onPress: () => (options.onHistory ? options.onHistory(indent) : router.push({ pathname: '/purchase/indents/[id]', params: { id: indent.id, tab: 'history' } })),
-    });
-    if (canReturn && indent.status !== INDENT_STATUS.CANCELLED) {
-      list.push(
-        hasOrders(indent)
-          ? { label: 'Cancel', onPress: () => undefined, destructive: true, disabled: true, hint: DOCUMENT_EDIT_TEXT.CANCEL_ORDERS_FIRST }
-          : { label: 'Cancel', destructive: true, onPress: () => { setError(null); setCancelFor(indent); } },
-      );
-    }
-    // Cancelled: back as a Draft with the same number, once the company's lock is off.
-    if (canUpdate && indent.status === INDENT_STATUS.CANCELLED) {
-      list.push(
-        locked
-          ? { label: DOCUMENT_EDIT_TEXT.RESTORE, onPress: () => undefined, disabled: true, hint: DOCUMENT_EDIT_TEXT.RESTORE_LOCKED_HINT }
-          : { label: DOCUMENT_EDIT_TEXT.RESTORE, onPress: () => { setError(null); setRestoreFor(indent); } },
-      );
-    }
-    return list;
+    const cancelled = indent.status === INDENT_STATUS.CANCELLED;
+    const draft = indent.status === INDENT_STATUS.DRAFT;
+    const orderWhy = !WAITING_STATUSES.includes(indent.status)
+      && (draft || indent.status === INDENT_STATUS.RETURNED ? MENU_REASON.submitFirst('Indent') : cancelled ? MENU_REASON.convertWhen('Indent', 'submitted') : MENU_REASON.NOTHING_TO_ORDER);
+    const order = { onPress: () => orderIn(indent), why: orderWhy };
+    return [
+      ...editEntry({
+        canUpdate,
+        cancelled: cancelled && 'Indent',
+        direct: WITH_REQUESTER.includes(indent.status),
+        onEdit: () => edit(indent),
+        approved: false,
+        locked,
+        docs: 'Indents',
+        onEditApproved: () => undefined,
+        otherwise: MENU_REASON.EDIT_SUBMITTED,
+      }),
+      ...(canCreate ? [menuItem({ label: 'Submit Indent', onPress: () => submit.mutate(indent) }, !draft && MENU_REASON.SUBMIT_ONLY_DRAFT)] : []),
+      ...(canReturn
+        ? [menuItem({ label: 'Return for changes', onPress: () => { setError(null); setReturnFor(indent); } }, indent.status !== INDENT_STATUS.SUBMITTED && MENU_REASON.RETURN_ONLY_SUBMITTED)]
+        : []),
+      ...duplicateEntry(canCreate, () => router.push({ pathname: '/purchase/indents/edit', params: { duplicateFrom: indent.id } }), (draft || cancelled) && MENU_REASON.noDuplicate(cancelled ? 'cancelled Indent' : 'draft')),
+      // Ordered through Manage Indents: shown to those who can order.
+      ...(canOrder ? convertEntry(DOCUMENT_TYPE.INDENT, { PURCHASE_INDENT: order, PURCHASE_ORDER: order }, can) : []),
+      ...notSentEntries(),
+      {
+        label: 'View history',
+        onPress: () => (options.onHistory ? options.onHistory(indent) : router.push({ pathname: '/purchase/indents/[id]', params: { id: indent.id, tab: 'history' } })),
+      },
+      ...restoreEntry(canUpdate, cancelled, 'Indent', locked, () => { setError(null); setRestoreFor(indent); }),
+      ...cancelEntry(canReturn, cancelled, () => { setError(null); setCancelFor(indent); }, hasOrders(indent) && DOCUMENT_EDIT_TEXT.CANCEL_ORDERS_FIRST),
+    ];
   };
 
   const sheets = (

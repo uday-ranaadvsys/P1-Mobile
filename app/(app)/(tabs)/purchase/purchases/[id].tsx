@@ -33,7 +33,7 @@ type Tab = (typeof TAB)[keyof typeof TAB];
 
 /**
  * One Purchase, as the web's side panel: the total, what to do next, then Items, Details, Linked GRNs and History.
- * Review opens the Approve / Return screen; Receive goods starts a GRN against it; the dots menu has Edit, Duplicate,
+ * Review opens the Approve / Return screen; GRN starts one against it; the dots menu has Edit, Duplicate,
  * Cancel and Restore.
  */
 export default function PurchaseDetail() {
@@ -44,7 +44,7 @@ export default function PurchaseDetail() {
   const colors = useColors();
   const hide = useHide();
   const [tab, setTab] = useState<Tab>(tabParam === TAB.HISTORY ? TAB.HISTORY : TAB.ITEMS);
-  // The dots menu: Edit, Duplicate, Receive goods, View history (this screen's own tab), Cancel, Restore.
+  // The dots menu: Edit, Duplicate, Convert, View history (this screen's own tab), Cancel, Restore.
   const actions = usePurchaseActions({ onHistory: () => setTab(TAB.HISTORY) });
 
   const { data: p, error, isLoading, refetch } = useQuery({ queryKey: ['purchase', id], queryFn: () => getPurchase(id!) });
@@ -160,7 +160,7 @@ export default function PurchaseDetail() {
           </View>
         ) : null}
 
-        {receivable ? <Button title="Receive goods (GRN)" onPress={() => router.push({ pathname: '/purchase/grns/edit', params: { fromPurchase: p.id } })} /> : null}
+        {receivable ? <Button title="GRN" onPress={() => router.push({ pathname: '/purchase/grns/edit', params: { fromPurchase: p.id } })} /> : null}
 
         {editable ? <Button title="Edit" tone={reviewable ? 'secondary' : 'primary'} onPress={() => router.push({ pathname: '/purchase/purchases/edit', params: { id: p.id } })} /> : null}
 

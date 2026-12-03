@@ -56,10 +56,12 @@ const rateAllowed = (v: string) => /^\d*\.?\d{0,2}$/.test(v);
  *  - New (`fromSo` opens it on that order): Save Draft or Create Inward DC (no approval to create).
  *  - Edit (`id`): a Draft, or a made one (its edit goes for approval, or is saved approved by someone who may approve;
  *    its Sales Order stays).
+ *  - Duplicate (`duplicateFrom`): the same customer, Sales Order, project and lines; the customer's DC numbers, dates
+ *    and photos are left empty (a new challan).
  * Receiving more than the order line asks first ("Save anyway").
  */
 export default function InwardDcForm() {
-  const { id, fromSo } = useLocalSearchParams<{ id?: string; fromSo?: string }>();
+  const { id, fromSo, duplicateFrom } = useLocalSearchParams<{ id?: string; fromSo?: string; duplicateFrom?: string }>();
   const editing = Boolean(id);
   const router = useRouter();
   const navigation = useNavigation() as unknown as {
@@ -87,7 +89,7 @@ export default function InwardDcForm() {
   const [lineChoiceFor, setLineChoiceFor] = useState<string | null>(null);
   const [partFor, setPartFor] = useState<string | null>(null);
   const [customErrors, setCustomErrors] = useState<Record<string, string> | undefined>();
-  const [ready, setReady] = useState(!editing && !fromSo);
+  const [ready, setReady] = useState(!editing && !fromSo && !duplicateFrom);
 
   const { fields } = useCustomFieldDefs(DOCUMENT_TYPE.INWARD_DC);
   const series = useDocumentSeries(DOCUMENT_TYPE.INWARD_DC, '');
@@ -97,19 +99,25 @@ export default function InwardDcForm() {
 
   // ── The Inward DC being edited, or the Sales Order it is made from ──
   const source = useQuery({
-    queryKey: ['idc-form', id ?? fromSo],
+    queryKey: ['idc-form', id ?? fromSo ?? duplicateFrom],
     queryFn: async () => {
       if (id) {
         const idc = await getInwardDc(id);
         const lines = idc.soId ? await getSoLines(idc.soId, idc.id) : null;
         const p = await getParty(idc.vendorId).catch(() => null);
-        return { idc, lines, party: p };
+        return { idc, copy: null, lines, party: p };
+      }
+      if (duplicateFrom) {
+        const copy = await getInwardDc(duplicateFrom);
+        const lines = copy.soId ? await getSoLines(copy.soId) : null;
+        const p = await getParty(copy.vendorId).catch(() => null);
+        return { idc: null, copy, lines, party: p };
       }
       const lines = await getSoLines(fromSo!);
       const p = await getParty(lines.vendorId).catch(() => null);
-      return { idc: null, lines, party: p };
+      return { idc: null, copy: null, lines, party: p };
     },
-    enabled: editing || Boolean(fromSo),
+    enabled: editing || Boolean(fromSo) || Boolean(duplicateFrom),
     gcTime: 0,
   });
   const saved = source.data?.idc ?? null;
@@ -117,7 +125,7 @@ export default function InwardDcForm() {
   useEffect(() => {
     if (!source.data || hydrated.current) return;
     hydrated.current = true;
-    const { idc, lines, party: p } = source.data;
+    const { idc, copy, lines, party: p } = source.data;
     if (idc) {
       if (idc.status === INWARD_DC_STATUS.CANCELLED) {
         Alert.alert('Cancelled', `${idc.idcNumber} is cancelled. Restore it first.`);
@@ -141,6 +149,20 @@ export default function InwardDcForm() {
       setRows(r);
       setTopState(topFromRows(r));
       setSoLines(lines?.items ?? []);
+    } else if (copy) {
+      setParty(p);
+      setHeader((h) => ({
+        ...h,
+        customer: copy.vendor ? { id: copy.vendor.id, name: copy.vendor.name } : { id: copy.vendorId, name: p?.name ?? '' },
+        so: copy.salesOrder ? { id: copy.salesOrder.id, number: copy.salesOrder.soNumber, customerPoNumber: copy.salesOrder.customerPoNumber } : null,
+        notes: copy.notes ?? '',
+        projectName: copy.projectName ?? '',
+        projectCode: copy.projectCode ?? '',
+        clientName: copy.clientName ?? '',
+        customFields: copy.customFields ?? {},
+      }));
+      setRows(rowsFromSaved(copy).map((r) => ({ ...r, lineId: undefined, customerDcNumber: '', customerDcDate: '' })));
+      setSoLines(lines?.items ?? []);
     } else if (lines) {
       // Made from an order: its customer comes with its lines (no Vendors rights needed).
       setParty(p);
@@ -155,7 +177,7 @@ export default function InwardDcForm() {
 
   // A new one starts with the default saved note, if there is one.
   useEffect(() => {
-    if (editing || !savedNotes.data) return;
+    if (editing || duplicateFrom || !savedNotes.data) return;
     const preset = savedNotes.data.find((t) => t.isDefault);
     if (preset && !header.notes) {
       setNoteTemplateId(preset.id);

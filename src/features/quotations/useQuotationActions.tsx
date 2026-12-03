@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { DOCUMENT_EDIT_TEXT } from 'floman-shared/constants';
+import { DOCUMENT_EDIT_TEXT, MENU_REASON } from 'floman-shared/constants';
+import { DOCUMENT_TYPE } from 'floman-shared/documentTypes';
+import { SHARE_DOCUMENT, SHARE_TEXT, canShareStatus } from 'floman-shared/share';
 import { PERMISSIONS } from 'floman-shared/permissions';
-import { PROFORMA_STATUS, QUOTATION_STATUS, QUOTED_QUOTATION_STATUSES, SO_STATUS } from 'floman-shared/statuses';
+import { CONVERTIBLE_QUOTATION_STATUSES, PROFORMA_STATUS, QUOTATION_ITEM_STATUS, QUOTATION_STATUS, QUOTED_QUOTATION_STATUSES, SO_STATUS } from 'floman-shared/statuses';
 import { useState } from 'react';
 import { Alert, Pressable } from 'react-native';
 import { Text } from '@/components/AppText';
@@ -16,6 +18,7 @@ import { sharePdf } from '@/lib/sharePdf';
 import { useColors } from '@/theme';
 import { cancelQuotation, quotationEditCheck, restoreQuotation, type Quotation } from './api';
 import { pdfName } from './text';
+import { cancelEntry, convertEntry, duplicateEntry, editEntry, openReview, restoreEntry, reviewEntry, sendEntries } from '@/lib/documentMenu';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -26,9 +29,8 @@ export const liveMadeFrom = (q: Pick<Quotation, 'salesOrders' | 'proformaInvoice
 ];
 
 /**
- * What a Quotation can do, as the web's ⋯ menu: Edit (a draft or returned one; an approved one after the server's
- * check), Duplicate, View history, Cancel (waits for the documents made from it) and Restore (a cancelled one).
- * `open(quotation)` shows the menu; render `sheets` once on the screen. Cancel and Restore ask for a reason.
+ * What a Quotation can do, as the web's ⋯ menu: Review, Edit, Duplicate, Convert, Share PDF, Send Email, Send WhatsApp, View history, Restore, Cancel.
+ * An item that doesn't apply now is greyed with the reason (src/lib/documentMenu.ts). `open(doc)` shows the menu; render `sheets` once on the screen.
  * `onHistory`: where View history goes when the screen can show it itself (the detail's History tab).
  */
 export function useQuotationActions(options: { onHistory?: (q: Quotation) => void } = {}) {
@@ -105,42 +107,39 @@ export function useQuotationActions(options: { onHistory?: (q: Quotation) => voi
   });
 
   const actionsFor = (q: Quotation): SheetAction[] => {
-    const list: SheetAction[] = [];
-    const draftOrReturned = q.status === QUOTATION_STATUS.DRAFT || q.status === QUOTATION_STATUS.APPROVER_RETURNED;
-    const approved = QUOTED_QUOTATION_STATUSES.includes(q.status);
+    const cancelled = q.status === QUOTATION_STATUS.CANCELLED;
     const live = liveMadeFrom(q);
-    if (canUpdate && draftOrReturned) list.push({ label: 'Edit', onPress: () => edit(q) });
-    if (canUpdate && approved) {
-      list.push(
-        locked
-          ? { label: 'Edit', onPress: () => undefined, disabled: true, hint: DOCUMENT_EDIT_TEXT.lockedHint('quotations') }
-          : { label: 'Edit', onPress: () => void editApproved(q) },
-      );
-    }
-    if (canCreate && q.status !== QUOTATION_STATUS.DRAFT && q.status !== QUOTATION_STATUS.CANCELLED) {
-      list.push({ label: 'Duplicate', onPress: () => router.push({ pathname: '/sales/quotations/edit', params: { duplicateFrom: q.id } }) });
-    }
-    list.push({ label: 'Share PDF', onPress: () => void share(q) });
-    list.push({
-      label: 'View history',
-      onPress: () => (options.onHistory ? options.onHistory(q) : router.push({ pathname: '/sales/quotations/[id]', params: { id: q.id, tab: 'history' } })),
-    });
-    if (canCancel && q.status !== QUOTATION_STATUS.CANCELLED) {
-      list.push(
-        live.length
-          ? { label: 'Cancel Quotation', onPress: () => undefined, destructive: true, disabled: true, hint: DOCUMENT_EDIT_TEXT.cancelFirst(live) }
-          : { label: 'Cancel Quotation', destructive: true, onPress: () => { setError(null); setCancelFor(q); } },
-      );
-    }
-    // Cancelled: back as a Draft with the same number, once the company's lock is off.
-    if (canUpdate && q.status === QUOTATION_STATUS.CANCELLED) {
-      list.push(
-        locked
-          ? { label: DOCUMENT_EDIT_TEXT.RESTORE, onPress: () => undefined, disabled: true, hint: DOCUMENT_EDIT_TEXT.RESTORE_LOCKED_HINT }
-          : { label: DOCUMENT_EDIT_TEXT.RESTORE, onPress: () => { setError(null); setRestoreFor(q); } },
-      );
-    }
-    return list;
+    const shareWhy = !canShareStatus(SHARE_DOCUMENT.QUOTATION, q.status) && SHARE_TEXT.APPROVE_FIRST;
+    // Made from it once approved (or accepted by the customer), while lines are left.
+    const convertible = CONVERTIBLE_QUOTATION_STATUSES.includes(q.status);
+    const left = !q.items?.length || q.items.some((i) => Number(i.qty || 0) - Number(i.convertedQty || 0) > 0 && i.status !== QUOTATION_ITEM_STATUS.REJECTED);
+    const convertWhy = !(convertible && left) && (convertible ? MENU_REASON.ALL_CONVERTED : MENU_REASON.convertWhen('Quotation', 'approved'));
+    return [
+      ...reviewEntry(can(PERMISSIONS.QUOTATIONS.APPROVE), () => openReview(DOCUMENT_TYPE.QUOTATION, { id: q.id, number: q.quotationNumber, party: q.vendor?.name, date: q.createdAt }), q.status !== QUOTATION_STATUS.PENDING_APPROVAL && MENU_REASON.REVIEW_ONLY_WAITING),
+      ...editEntry({
+        canUpdate,
+        cancelled: cancelled && 'Quotation',
+        direct: q.status === QUOTATION_STATUS.DRAFT || q.status === QUOTATION_STATUS.APPROVER_RETURNED,
+        onEdit: () => edit(q),
+        approved: QUOTED_QUOTATION_STATUSES.includes(q.status),
+        locked,
+        docs: 'quotations',
+        onEditApproved: () => void editApproved(q),
+      }),
+      ...duplicateEntry(canCreate, () => router.push({ pathname: '/sales/quotations/edit', params: { duplicateFrom: q.id } }), (q.status === QUOTATION_STATUS.DRAFT || cancelled) && MENU_REASON.noDuplicate(cancelled ? 'cancelled Quotation' : 'draft')),
+      ...convertEntry(DOCUMENT_TYPE.QUOTATION, {
+        SALES_ORDER: { onPress: () => router.push({ pathname: '/sales/sales-orders/edit', params: { fromQuotation: q.id } }), why: convertWhy },
+        PROFORMA_INVOICE: { onPress: () => router.push({ pathname: '/sales/proforma-invoices/edit', params: { fromQuotation: q.id } }), why: convertWhy },
+      }, can),
+      { label: 'Share PDF', onPress: () => void share(q) },
+      ...sendEntries(DOCUMENT_TYPE.QUOTATION, q.id, shareWhy),
+      {
+        label: 'View history',
+        onPress: () => (options.onHistory ? options.onHistory(q) : router.push({ pathname: '/sales/quotations/[id]', params: { id: q.id, tab: 'history' } })),
+      },
+      ...restoreEntry(canUpdate, cancelled, 'Quotation', locked, () => { setError(null); setRestoreFor(q); }),
+      ...cancelEntry(canCancel, cancelled, () => { setError(null); setCancelFor(q); }, live.length > 0 && DOCUMENT_EDIT_TEXT.cancelFirst(live)),
+    ];
   };
 
   // "Need to correct it? Edit keeps the same number." — in the Cancel box of an approved Quotation.
