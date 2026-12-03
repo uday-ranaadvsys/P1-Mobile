@@ -20,7 +20,15 @@ export type IdcLine = {
   customerDcNumber?: string | null;
   customerDcDate?: string | null;
   remarks?: string | null;
-  part?: { id: string; name: string } | null;
+  hsn?: string | null;
+  part?: { id: string; name: string; hsn?: string | null } | null;
+  /** The Sales Order line it is on, with its price and order (detail only). */
+  soItem?: {
+    id: string; uom?: string | null; unitPrice: number | string; discount?: number | string | null; discountType?: string | null; taxRate?: number | string | null; scopeOfWork?: string | null;
+    salesOrder?: { id: string; soNumber: string; customerPoNumber?: string | null; poDate?: string | null; supplyType?: string | null };
+  } | null;
+  /** A live Sales Order made from it (Convert to SO), draft or waiting too. */
+  soLinesMade?: { salesOrder: { id: string; soNumber: string } }[];
   /** Received · Out (on Returnable DCs, pending) · Used · Left in the line's unit, from live DCs and invoices. */
   balance?: { received: number; out: number; used: number; left: number } | null;
   /** The Outward DCs that took this line's material (cancelled ones too, by status). */

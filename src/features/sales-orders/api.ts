@@ -112,7 +112,10 @@ export async function listSalesOrders(page: number, limit: number, f: SalesOrder
  * One Sales Order with its lines, linked documents and history (GET /sales-orders/:id). `excludeInvoice`: the invoice
  * being edited, so what is left to bill on each line does not count it.
  */
-export const getSalesOrder = (id: string, excludeInvoice?: string) => api<SalesOrder>(`/sales-orders/${id}${excludeInvoice ? `?excludeInvoice=${excludeInvoice}` : ''}`);
+export const getSalesOrder = (id: string, excludeInvoice?: string, excludeDc?: string) => {
+  const query = [excludeInvoice && `excludeInvoice=${excludeInvoice}`, excludeDc && `excludeDc=${excludeDc}`].filter(Boolean).join('&');
+  return api<SalesOrder>(`/sales-orders/${id}${query ? `?${query}` : ''}`);
+};
 
 /** What a save sends (server: CreateSalesOrderSchema). Built in features/sales-orders/form.ts. */
 export type SalesOrderPayload = Record<string, unknown>;

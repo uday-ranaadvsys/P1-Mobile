@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { DOCUMENT_EDIT_TEXT, TODAY_GROUP } from 'floman-shared/constants';
+import { DOCUMENT_EDIT_TEXT, IDC_CONVERT_TEXT, TODAY_GROUP } from 'floman-shared/constants';
 import { DOCUMENT_NAMES, DOCUMENT_TYPE } from 'floman-shared/documentTypes';
 import { PERMISSIONS } from 'floman-shared/permissions';
 import { INWARD_DC_STATUS } from 'floman-shared/statuses';
@@ -12,6 +12,7 @@ import { useSession } from '@/features/auth/session';
 import { getDocumentLock } from '@/features/company/api';
 import { notify } from '@/lib/notify';
 import { cancelInwardDc, inwardDcEditCheck, restoreInwardDc, type InwardDc } from './api';
+import { idcLinesLeft, idcSalesOrderOf, loadIdcForConvert } from './convert';
 import { isMade } from './text';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -92,6 +93,20 @@ export function useIdcActions(options: { onHistory?: (idc: InwardDc) => void } =
     onError: (e) => setError(message(e)),
   });
 
+  // Checked first, as on the web: already on an order, or nothing left to take.
+  const convert = async (idc: InwardDc, to: 'so' | 'invoice' | 'dc') => {
+    try {
+      const full = await loadIdcForConvert(idc.id);
+      const order = to === 'so' ? idcSalesOrderOf(full) : null;
+      if (order) return Alert.alert(IDC_CONVERT_TEXT.alreadyOnSo(full.idcNumber, order));
+      if (to !== 'so' && !idcLinesLeft(full).length) return Alert.alert(IDC_CONVERT_TEXT.nothingLeft(full.idcNumber));
+      const pathname = to === 'so' ? '/sales/sales-orders/edit' : to === 'invoice' ? '/sales/invoices/edit' : '/sales/delivery-challans/edit';
+      router.push({ pathname, params: { fromIdc: idc.id } });
+    } catch {
+      Alert.alert(IDC_CONVERT_TEXT.LOAD_FAILED);
+    }
+  };
+
   const actionsFor = (idc: InwardDc): SheetAction[] => {
     const list: SheetAction[] = [];
     const usedOn = idc.usedOnDcs ?? [];
@@ -103,6 +118,12 @@ export function useIdcActions(options: { onHistory?: (idc: InwardDc) => void } =
           ? { label: 'Edit', onPress: () => undefined, disabled: true, hint: DOCUMENT_EDIT_TEXT.lockedHint('Inward DCs') }
           : { label: 'Edit', onPress: () => void editMade(idc) },
       );
+    }
+    // Created: it can become a Sales Order (once, standalone), an Invoice or an Outward DC.
+    if (idc.status === INWARD_DC_STATUS.CREATED) {
+      if (!idc.soId && can(PERMISSIONS.SALES_ORDERS.CREATE)) list.push({ label: 'Convert to SO', onPress: () => void convert(idc, 'so') });
+      if (can(PERMISSIONS.INVOICES.CREATE)) list.push({ label: 'Convert to Invoice', onPress: () => void convert(idc, 'invoice') });
+      if (can(PERMISSIONS.DELIVERY_CHALLANS.CREATE)) list.push({ label: `Convert to ${DOCUMENT_NAMES[DOCUMENT_TYPE.DELIVERY_CHALLAN]}`, onPress: () => void convert(idc, 'dc') });
     }
     list.push({
       label: 'View history',

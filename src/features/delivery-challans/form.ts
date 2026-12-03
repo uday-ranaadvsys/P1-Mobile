@@ -116,6 +116,10 @@ export type DcLine = {
   /** Packs to pieces (e.g. 1 box = 10 pcs): kept as the line has them. */
   isConverted: boolean;
   convertedUnit: string;
+  /** The Sales Order of the line (a DC can carry lines of several), its PO and the order line's unit. */
+  soRef?: { soId: string; soNumber: string; po: string; poDate: string; uom: string | null } | null;
+  /** Made from an Inward DC line (Convert): the customer's material it sends; `using` is typed by the user. */
+  idcUse?: { inwardDcItemId: string; idcNumber: string; uom: string; left: number; using: string } | null;
   /** From a Sales Order line: what was ordered, and the drafts holding quantity of it. */
   ordered?: number;
   heldBy?: { qty: number; number: string }[];
@@ -206,6 +210,8 @@ const linePayload = (l: DcLine) => ({
   remarks: l.remarks.trim() || undefined,
   isConverted: l.isConverted,
   convertedUnit: l.isConverted && n(l.convertedUnit) > 0 ? n(l.convertedUnit) : undefined,
+  // The customer's material, only on a line made from an Inward DC here (others keep what they have).
+  ...(l.idcUse && l.partId === l.linkPartId && { inwardUses: n(l.idcUse.using) > 0 ? [{ inwardDcItemId: l.idcUse.inwardDcItemId, usedQty: n(l.idcUse.using) }] : [] }),
 });
 
 /** Everything a save sends (the web's payload), for the status chosen: Draft, issued, or (a sent DC) for approval. */
@@ -257,6 +263,42 @@ const day = (iso?: string | null) => (iso ? iso.slice(0, 10) : '');
 const OLD_ADDRESS_KEYS = ['billingAddressId', 'shippingAddressId', 'billToAddress', 'shipToAddress'];
 const ownCustomFields = (fields: Record<string, unknown> | null | undefined) => Object.fromEntries(Object.entries(fields ?? {}).filter(([key]) => !OLD_ADDRESS_KEYS.includes(key)));
 
+type RefOrder = { id: string; soNumber: string; customerPoNumber?: string | null; poDate?: string | null };
+const soRefOf = (so: RefOrder, uom: string | null) => ({
+  soId: so.id,
+  soNumber: so.soNumber,
+  po: so.customerPoNumber && so.customerPoNumber !== SYSTEM_DEFAULTS.DRAFT_CUSTOMER_PO ? so.customerPoNumber : '',
+  poDate: so.poDate?.slice(0, 10) ?? '',
+  uom,
+});
+
+/** The Sales Orders on the lines, once each (a line of another part has lost its order). */
+export const ordersOnLines = (lines: DcLine[]) =>
+  [...new Map(lines.filter((l) => l.soRef && (!l.linkPartId || l.partId === l.linkPartId)).map((l) => [l.soRef!.soId, l.soRef!])).values()];
+
+/**
+ * The header after the lines' orders change (the web's rules): the order and its PO when the lines are from one
+ * Sales Order, none when from several. A PO typed by hand stays; one that came from a removed order goes.
+ */
+export function headerForOrders(header: DcHeader, before: DcLine[], after: DcLine[]): Partial<DcHeader> {
+  const had = ordersOnLines(before);
+  const has = ordersOnLines(after);
+  if (had.map((o) => o.soId).join() === has.map((o) => o.soId).join()) return {};
+  const only = has.length === 1 ? has[0]! : null;
+  const so = only ? { id: only.soId, number: only.soNumber } : null;
+  const fromAnOrder = !header.poNo || had.some((o) => o.po === header.poNo);
+  if (!fromAnOrder) return { so };
+  return { so, poNo: only?.po ?? '', poDate: only?.poDate ?? '' };
+}
+
+/** The lines of one picked order that still have something to send and are not on the DC yet. */
+export function linesToAdd(so: SalesOrder, onDc: DcLine[]): DcLine[] {
+  const on = new Set(onDc.map((l) => l.soItemId).filter(Boolean));
+  const left = (it: NonNullable<SalesOrder['items']>[number]) => (Number(it.qty) || 0) - Math.max(Number(it.dispatchedQty) || 0, Number((it as { dcHeldQty?: number | string }).dcHeldQty) || 0);
+  const wanted = new Set((so.items ?? []).filter((it) => left(it) > 0 && !on.has(it.id)).map((it) => it.id));
+  return linesFromSalesOrder(so).filter((l) => wanted.has(l.soItemId!));
+}
+
 /** A saved line as a form line. `keep`: an edit keeps the line in place; a copy starts fresh. */
 export function lineFromItem(it: DcItem, keep: boolean): DcLine {
   return {
@@ -274,6 +316,7 @@ export function lineFromItem(it: DcItem, keep: boolean): DcLine {
     remarks: it.remarks ?? '',
     isConverted: Boolean(it.isConverted),
     convertedUnit: shown(Number(it.convertedUnit) || 0),
+    soRef: keep && it.soItem?.salesOrder ? soRefOf(it.soItem.salesOrder, it.soItem.uom ?? null) : null,
   };
 }
 
@@ -323,7 +366,6 @@ export function linesFromSalesOrder(so: SalesOrder): DcLine[] {
     return {
       ...newLine(),
       soItemId: it.id,
-      linkPartId: it.partId ?? null,
       partId: it.partId ?? null,
       partName: it.partName,
       partDescription: it.scopeOfWork ?? '',
@@ -332,6 +374,8 @@ export function linesFromSalesOrder(so: SalesOrder): DcLine[] {
       rate: shown(Number(it.unitPrice) || 0),
       remarks: it.scopeOfWork ?? '',
       ordered,
+      soRef: soRefOf(so, it.uom),
+      linkPartId: it.partId ?? null,
       heldBy: (it as { dcHeldBy?: { qty: number; number: string }[] }).dcHeldBy ?? [],
     };
   });

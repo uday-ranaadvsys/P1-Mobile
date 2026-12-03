@@ -10,6 +10,9 @@ export type InvoiceItem = {
   /** Made from an Outward DC line / Inward DC line (set on the web). */
   dcItemId?: string | null;
   idcItemId?: string | null;
+  dcItem?: { dcId?: string; deliveryChallan?: { id: string } | null } | null;
+  /** An Inward DC-made line: its Balance before this invoice (detail only). */
+  idcLeft?: number | null;
   partId?: string | null;
   partName: string;
   partCode?: string | null;
@@ -27,7 +30,7 @@ export type InvoiceItem = {
   totalAmount?: number | string | null;
   /** The Outward DCs and customer material it shows (Annexure); kept as they are when the app edits the invoice. */
   dcLinks?: { id: string; usedQty: number | string; dcItem?: { uom?: string; deliveryChallan?: { dcNumber: string } | null } | null }[];
-  inwardLinks?: { id: string; usedQty: number | string; inwardDcItem?: { uom?: string; inwardDc?: { idcNumber: string } | null } | null }[];
+  inwardLinks?: { id: string; usedQty: number | string; inwardDcItemId?: string; inwardDcItem?: { id?: string; uom?: string; qty?: number | string; customerDcNumber?: string | null; inwardDc?: { idcNumber: string; idcDate?: string } | null } | null }[];
 };
 
 type PartyAddressText = { text?: string } | null;

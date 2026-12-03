@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
-import { DEDUCTION_KIND, DOCUMENT_EDIT_TEXT, SYSTEM_DEFAULTS } from 'floman-shared/constants';
+import { DEDUCTION_KIND, DOCUMENT_EDIT_TEXT, IDC_CONVERT_TEXT, SYSTEM_DEFAULTS } from 'floman-shared/constants';
 import { isDraftNumber } from 'floman-shared/documentNumber';
 import { DOCUMENT_NAMES, DOCUMENT_TYPE } from 'floman-shared/documentTypes';
 import { isZeroRatedSupply } from 'floman-shared/gst';
@@ -20,6 +20,9 @@ import { SeriesBadge } from '@/features/documents/components/SeriesBadge';
 import { useCustomFieldDefs } from '@/features/documents/useCustomFieldDefs';
 import { useDocumentSeries } from '@/features/documents/useDocumentSeries';
 import { useSession } from '@/features/auth/session';
+import { loadIdcForConvert, soLineFromIdc } from '@/features/inward-dcs/convert';
+import { defaultRate, getPartMeta } from '@/features/parts/api';
+import { PRIMARY } from '@/features/parties/places';
 import { getParty, type Party } from '@/features/parties/api';
 import { getQuotation } from '@/features/quotations/api';
 import { ItemsSection } from '@/features/quotations/components/ItemsSection';
@@ -56,7 +59,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * changes asks first.
  */
 export default function SalesOrderForm() {
-  const { id, duplicateFrom, fromQuotation, fromProforma, proforma } = useLocalSearchParams<{ id?: string; duplicateFrom?: string; fromQuotation?: string; fromProforma?: string; proforma?: string }>();
+  const { id, duplicateFrom, fromQuotation, fromProforma, proforma, fromIdc } = useLocalSearchParams<{ id?: string; duplicateFrom?: string; fromQuotation?: string; fromProforma?: string; proforma?: string; fromIdc?: string }>();
   const editing = Boolean(id);
   const duplicating = !id && Boolean(duplicateFrom);
   const converting = !id && !duplicateFrom && Boolean(fromQuotation);
@@ -92,7 +95,7 @@ export default function SalesOrderForm() {
   const [proformaNumber, setProformaNumber] = useState<string | null>(null);
   const [madeFromQuotation, setMadeFromQuotation] = useState<{ number: string; skipped: number } | null>(null);
   // A new order is ready at once; one to edit, copy or convert once it has been read.
-  const [ready, setReady] = useState(!sourceId);
+  const [ready, setReady] = useState(!sourceId && !fromIdc);
 
   const { fields } = useCustomFieldDefs(DOCUMENT_TYPE.SALES_ORDER);
   const series = useDocumentSeries(DOCUMENT_TYPE.SALES_ORDER, header.billingLocationId);
@@ -173,6 +176,26 @@ export default function SalesOrderForm() {
     setReady(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source.data]);
+
+  // ?fromIdc=ID: the order starts from that Inward DC (customer, project, every line).
+  const [madeFromIdc, setMadeFromIdc] = useState<string | null>(null);
+  const idcDone = useRef(false);
+  useEffect(() => {
+    if (!fromIdc || editing || idcDone.current) return;
+    idcDone.current = true;
+    (async () => {
+      const [idc, parts] = await Promise.all([loadIdcForConvert(fromIdc), getPartMeta()]);
+      const party = await getParty(idc.vendorId);
+      setHeader((h) => ({ ...h, party, supplyType: party.supplyType || h.supplyType, shipToId: PRIMARY, projectName: idc.projectName ?? '', projectCode: idc.projectCode ?? '', clientName: idc.clientName ?? '' }));
+      setLines((idc.items ?? []).map((l) => soLineFromIdc(l, idc, defaultRate(parts))));
+      setMadeFromIdc(idc.idcNumber);
+      setReady(true);
+    })().catch(() => {
+      Alert.alert(IDC_CONVERT_TEXT.LOAD_FAILED);
+      router.back();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromIdc]);
 
   // What kind of edit this is (the web's rules).
   const editingApproved = editing && Boolean(so && ORDERED_SO_STATUSES.includes(so.status));
@@ -404,6 +427,7 @@ export default function SalesOrderForm() {
           />
         ) : null}
         {proformaId ? <NoticeBanner title={`Converting Proforma${proformaNumber ? ` ${proformaNumber}` : ''}`} body="Once you save, the Proforma shows as Converted." /> : null}
+        {madeFromIdc ? <NoticeBanner title={IDC_CONVERT_TEXT.loadedSo(madeFromIdc)} /> : null}
         <ErrorBanner message={banner} />
 
         <HeaderSection

@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { DC_TYPE, DC_TYPE_LABEL, TODAY_GROUP } from 'floman-shared/constants';
+import { DC_INVOICE_TEXT, DC_TYPE, DC_TYPE_LABEL, TODAY_GROUP } from 'floman-shared/constants';
 import { DOCUMENT_NAMES, DOCUMENT_TYPE } from 'floman-shared/documentTypes';
 import { PERMISSIONS } from 'floman-shared/permissions';
 import { DC_STATUS } from 'floman-shared/statuses';
@@ -97,7 +97,10 @@ export default function DeliveryChallanDetail() {
     }
   })();
 
-  const linked = dc.salesOrder ? [{ id: dc.salesOrder.id, kind: 'Sales Order', number: dc.salesOrder.soNumber }] : [];
+  // Every order on its lines (a DC can carry several); an older one may only have the header order.
+  const orders = new Map((dc.items ?? []).map((l) => l.soItem?.salesOrder).filter(Boolean).map((so) => [so!.id, so!.soNumber]));
+  if (dc.salesOrder) orders.set(dc.salesOrder.id, dc.salesOrder.soNumber);
+  const linked = [...orders].map(([orderId, number]) => ({ id: orderId, kind: 'Sales Order', number }));
 
   const tabs: { key: Tab; label: string; count?: number }[] = [
     { key: TAB.ITEMS, label: 'Items', count: dc.items?.length ?? 0 },
@@ -207,6 +210,7 @@ export default function DeliveryChallanDetail() {
                   {Number(item.qty)} {item.uom}
                   {Number(item.unitPrice) ? ` × ${amount(item.unitPrice)}` : ''}
                   {returnable && Number(item.returnedQty) > 0 ? ` · Back ${Number(item.returnedQty)}` : ''}
+                  {Number(item.invoicedQty) > 0 ? ` · ${DC_INVOICE_TEXT.INVOICED} ${DC_INVOICE_TEXT.invoicedOf(Number(item.invoicedQty), Number(item.qty))}` : ''}
                 </Text>
                 {item.remarks ? <Text style={styles.small}>{item.remarks}</Text> : null}
                 {/* The customer's material it carries: "Customer material: IDC/… · DC No: … · 2 KGS" */}
@@ -248,7 +252,7 @@ export default function DeliveryChallanDetail() {
             <View>
               <SectionHeader>Order</SectionHeader>
               <View style={[styles.card, { gap: spacing.md }]}>
-                <InfoRow label="Sales Order" value={dc.salesOrder?.soNumber ?? null} />
+                <InfoRow label="Sales Order" value={[...orders.values()].join(', ') || null} />
                 <InfoRow label="Customer PO" value={dc.poNo} />
                 <InfoRow label="Customer PO date" value={dc.poDate ? formatDate(dc.poDate) : null} />
               </View>

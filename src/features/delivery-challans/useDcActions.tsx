@@ -117,6 +117,8 @@ export function useDcActions(options: { onHistory?: (dc: DeliveryChallan) => voi
     if (canCreate && dc.status !== DC_STATUS.CANCELLED) {
       list.push({ label: 'Duplicate', onPress: () => router.push({ pathname: '/sales/delivery-challans/edit', params: { duplicateFrom: dc.id } }) });
     }
+    // Something left to bill: an invoice can be made from it.
+    if (can(PERMISSIONS.INVOICES.CREATE) && dc.canInvoice) list.push({ label: 'Create Invoice', onPress: () => router.push({ pathname: '/sales/invoices/edit', params: { fromDc: dc.id } }) });
     list.push({ label: 'Share PDF', onPress: () => void share(dc) });
     list.push({
       label: 'View history',

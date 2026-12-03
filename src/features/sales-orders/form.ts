@@ -5,7 +5,7 @@ import { toISODate } from '@/components/DateField';
 import type { Party } from '@/features/parties/api';
 import { addDays, PRIMARY } from '@/features/parties/places';
 import type { CustomFieldDefinition, Quotation } from '@/features/quotations/api';
-import { customPayload, lineFromItem, newLine, shipToIdOf, usedLines, type FormLine } from '@/features/quotations/form';
+import { customPayload, lineFromItem, linkKept, newLine, shipToIdOf, usedLines, type FormLine } from '@/features/quotations/form';
 import type { Proforma } from '@/features/proforma-invoices/api';
 import type { SalesOrder } from './api';
 
@@ -118,6 +118,8 @@ export function lineProblem(lines: FormLine[], forApproval: boolean): { key: str
 const linePayload = (l: FormLine, exempt: boolean, fallbackUom: string) => ({
   ...(l.lineId && { lineId: l.lineId }),
   ...(l.quotationItemId && { quotationItemId: l.quotationItemId }),
+  // Made from an Inward DC line (Convert to SO): the IDC links to the order once it is approved.
+  ...(l.fromIdcItemId && linkKept(l) && { fromIdcItemId: l.fromIdcItemId }),
   approverRemarks: l.approverRemarks || undefined,
   partName: l.partName,
   partId: l.partId,

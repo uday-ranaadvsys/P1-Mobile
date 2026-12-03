@@ -1,13 +1,9 @@
-import { Ionicons } from '@expo/vector-icons';
-import { DC_TYPE, DC_TYPE_LABEL, PARTY_TYPE } from 'floman-shared/constants';
+import { DC_SO_TEXT, DC_TYPE, DC_TYPE_LABEL, PARTY_TYPE } from 'floman-shared/constants';
 import { DOCUMENT_TYPE } from 'floman-shared/documentTypes';
-import { ORDERED_SO_STATUSES } from 'floman-shared/statuses';
 import type { ReactNode } from 'react';
-import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Text } from '@/components/AppText';
 import { DateField } from '@/components/DateField';
-import { DocumentSheet, type DocumentChoice } from '@/components/DocumentSheet';
 import { Field } from '@/components/Field';
 import { FoldCard, type Folds } from '@/components/FoldCard';
 import { OptionPills, ReadOnlyField } from '@/components/FormParts';
@@ -18,8 +14,6 @@ import { NotesTermsSection } from '@/features/documents/components/NotesTermsSec
 import { OurPlacesCard } from '@/features/documents/components/OurPlacesCard';
 import { useCustomFieldDefs } from '@/features/documents/useCustomFieldDefs';
 import { PartyField } from '@/features/parties/components/PartyField';
-import { listSalesOrders } from '@/features/sales-orders/api';
-import { statusLabel as soStatusLabel } from '@/features/sales-orders/text';
 import { formatDate } from '@/lib/format';
 import { useHide } from '@/lib/privacy';
 import { spacing, type, useColors, useThemed, type Colors } from '@/theme';
@@ -34,7 +28,7 @@ const MODE_OPTIONS = MODE_OF_DISPATCH.map((m) => ({ value: m, label: m }));
  * Sales Order it is made from, the customer's PO, how the goods go, and the custom fields; then the Items and the
  * notes and terms. `onChange` takes the changed fields only.
  */
-export function HeaderSection({ value, onChange, errors, children, footer, customerLock, billingLocked, soLock, folds, itemsSummary, onPickSalesOrder, loadingSource }: {
+export function HeaderSection({ value, onChange, errors, children, footer, customerLock, billingLocked, folds, itemsSummary, salesOrders }: {
   value: DcHeader; onChange: (patch: Partial<DcHeader>) => void; errors: HeaderErrors; children?: ReactNode; footer?: ReactNode;
   /** Which sections are open; the Items' one-line summary while they are folded. */
   folds: Folds; itemsSummary: string;
@@ -42,18 +36,14 @@ export function HeaderSection({ value, onChange, errors, children, footer, custo
   customerLock?: string | null;
   /** Bill from is fixed once the challan has its number (the number is that place's series). */
   billingLocked?: boolean;
-  /** Why the Sales Order can't be changed (a sent DC keeps its order); none = it can. */
-  soLock?: string | null;
-  /** A Sales Order was picked (or cleared: null); the screen loads it and fills the form. */
-  onPickSalesOrder: (id: string | null) => void;
-  loadingSource?: boolean;
+  /** The Sales Orders the lines are from, comma-separated (none: a direct dispatch). */
+  salesOrders: string;
 }) {
   const hide = useHide();
   const styles = useThemed(makeStyles);
   const colors = useColors();
   const { party } = value;
   const { fields: customFields } = useCustomFieldDefs(DOCUMENT_TYPE.DELIVERY_CHALLAN);
-  const [soSheet, setSoSheet] = useState(false);
 
   // ── Where it is billed and shipped ──
   const billOthers = billingAddresses(party);
@@ -63,14 +53,6 @@ export function HeaderSection({ value, onChange, errors, children, footer, custo
     { value: PRIMARY, label: `Primary: ${party?.shipToAddress ? `${party.shipToAddress.slice(0, 32)}…` : 'Registered Shipping'}` },
     ...shipList.map((a) => ({ value: a.id, label: `${placeChoice(a)}${a.isDefault ? ' ⭐' : ''}` })),
   ];
-
-  // The Sales Orders a DC can be made from: approved ones (and those partly or fully invoiced), the customer's own once one is chosen.
-  const fetchOrders = async (search: string): Promise<DocumentChoice[]> => {
-    const { rows } = await listSalesOrders(1, 40, { search: search || undefined, vendorId: party?.id });
-    return rows
-      .filter((so) => ORDERED_SO_STATUSES.includes(so.status))
-      .map((so) => ({ id: so.id, title: so.soNumber, subtitle: [so.vendor && hide.text(so.vendor.name), so.customerPoNumber && `PO ${so.customerPoNumber}`].filter(Boolean).join(' · '), right: soStatusLabel(so.status) }));
-  };
 
   // The web's order: (number and series, in the title), our places, Customer, type and transport, (the items), Notes & terms.
   return (
@@ -128,26 +110,8 @@ export function HeaderSection({ value, onChange, errors, children, footer, custo
           </ScrollAnchor>
         ) : null}
 
-        {/* The Sales Order it is made from: picking one fills the customer, places, PO and lines. */}
-        <View style={{ gap: spacing.xs }}>
-          <Text style={styles.label}>Sales Order (made from)</Text>
-          <Pressable
-            onPress={() => setSoSheet(true)}
-            disabled={Boolean(soLock) || loadingSource}
-            accessibilityRole="button"
-            accessibilityLabel={`Sales Order: ${value.so?.number ?? 'not chosen'}`}
-            style={({ pressed }) => [styles.box, (soLock || loadingSource) && { opacity: 0.6 }, pressed && { opacity: 0.7 }]}
-          >
-            <Text style={[styles.boxText, !value.so && { color: colors.placeholder, fontWeight: '400' }]} numberOfLines={1}>{value.so?.number ?? 'None: a blank Outward DC'}</Text>
-            {value.so && !soLock ? (
-              <Pressable onPress={() => onPickSalesOrder(null)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Clear Sales Order">
-                <Ionicons name="close-circle" size={22} color={colors.muted} />
-              </Pressable>
-            ) : null}
-            <Ionicons name={loadingSource ? 'hourglass-outline' : 'chevron-down'} size={18} color={colors.muted} />
-          </Pressable>
-          {soLock ? <Text style={styles.small}>{soLock}</Text> : null}
-        </View>
+        {/* The orders on its lines: added with "+ Multiple SO" in Items. */}
+        <ReadOnlyField label={DC_SO_TEXT.SALES_ORDERS} text={salesOrders || DC_SO_TEXT.NO_SO} empty={!salesOrders} />
 
         <Field label="Customer PO" value={value.poNo} onChangeText={(poNo) => onChange({ poNo })} placeholder="e.g. PO-LT-2026-889" maxLength={100} />
         <DateField label="Customer PO date" value={value.poDate} onChange={(poDate) => onChange({ poDate })} onClear={() => onChange({ poDate: '' })} />
@@ -181,18 +145,6 @@ export function HeaderSection({ value, onChange, errors, children, footer, custo
 
       {footer}
 
-      <DocumentSheet
-        visible={soSheet}
-        title="Sales Order"
-        queryKey="dc-source-orders"
-        fetchChoices={fetchOrders}
-        selectedId={value.so?.id}
-        searchPlaceholder="Search SO number, customer, PO…"
-        noneLabel="None: a blank Outward DC"
-        emptyText="No approved Sales Orders found."
-        onPick={(choice) => onPickSalesOrder(choice?.id ?? null)}
-        onClose={() => setSoSheet(false)}
-      />
     </>
   );
 }

@@ -1,4 +1,6 @@
-import { PARTY_TYPE } from 'floman-shared/constants';
+import { DC_INVOICE_TEXT, PARTY_TYPE } from 'floman-shared/constants';
+import { Text } from '@/components/AppText';
+import { type, useColors } from '@/theme';
 import { DOCUMENT_TYPE } from 'floman-shared/documentTypes';
 import { SUPPLY_TYPE, SUPPLY_TYPE_LABEL } from 'floman-shared/gst';
 import type { ReactNode } from 'react';
@@ -67,6 +69,7 @@ export function HeaderSection({ value, onChange, errors, children, footer, custo
   source?: string | null;
 }) {
   const hide = useHide();
+  const colors = useColors();
   const { party } = value;
   const { fields: customFields } = useCustomFieldDefs(words.documentType);
 
@@ -115,7 +118,10 @@ export function HeaderSection({ value, onChange, errors, children, footer, custo
 
         {party ? (
           shipList.length > 0 ? (
-            <PickerField label="Ship to" value={value.shipToId} options={shipOptions} onChange={(shipToId) => onChange({ shipToId })} />
+            <>
+              <PickerField label="Ship to" value={value.shipToId} placeholder={DC_INVOICE_TEXT.SHIP_TO_EMPTY} options={shipOptions} onChange={(shipToId) => onChange({ shipToId })} />
+              {value.shipToId ? null : <Text style={[type.footnote, { color: colors.warnText }]}>{DC_INVOICE_TEXT.PICK_SHIP_TO}</Text>}
+            </>
           ) : (
             <ReadOnlyField label="Ship to" text={hide.text(party.shipToAddress || party.billToAddress)} />
           )

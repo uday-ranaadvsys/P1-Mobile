@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
-import { DC_INVOICE_TEXT, DEDUCTION_KIND_ORDER, DOCUMENT_EDIT_TEXT, EDIT_APPROVED_TEXT, EDIT_EXTRA_CHOICE } from 'floman-shared/constants';
+import { DC_INVOICE_TEXT, DEDUCTION_KIND_ORDER, DOCUMENT_EDIT_TEXT, IDC_CONVERT_TEXT, EDIT_APPROVED_TEXT, EDIT_EXTRA_CHOICE } from 'floman-shared/constants';
 import { isDraftNumber } from 'floman-shared/documentNumber';
 import { DOCUMENT_TYPE } from 'floman-shared/documentTypes';
 import { isZeroRatedSupply } from 'floman-shared/gst';
@@ -10,7 +10,11 @@ import { INVOICE_STATUS, ORDERED_SO_STATUSES } from 'floman-shared/statuses';
 import { documentTotalsWithDeductions } from 'floman-shared/taxDeduction';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '@/components/AppText';
 import { Button } from '@/components/Button';
+import { MultiPickSheet } from '@/components/MultiPickSheet';
+import { getDeliveryChallan } from '@/features/delivery-challans/api';
+import { dcBlocked, dcLineNotes, dcPickRows, getDcSources, headerWithDcs, lineFromDc, poAfterLines, type DcSource } from '@/features/invoices/dcSources';
 import { ErrorBanner, NoticeBanner } from '@/components/FormParts';
 import { EDIT_FOLDS, NEW_FOLDS, useFolds, useItemsSummary } from '@/components/FoldCard';
 import { FormScrollProvider, useFormScroll } from '@/components/FormScroll';
@@ -25,8 +29,10 @@ import { createInvoice, getInvoice, updateInvoice } from '@/features/invoices/ap
 import { asInvoice, getProforma } from '@/features/proforma-invoices/api';
 import { ExtraPaidPanel } from '@/features/documents/components/ExtraPaidPanel';
 import { HeaderSection } from '@/features/invoices/components/HeaderSection';
-import { billedLines, buildPayload, formFromInvoice, formFromSalesOrder, headerErrors, lineProblem, newHeader, newLine, priced, type FormLine, type HeaderErrors, type InvoiceHeader } from '@/features/invoices/form';
+import { billedLines, buildPayload, defaultShipToId, formFromInvoice, formFromSalesOrder, headerErrors, lineProblem, newHeader, newLine, priced, type FormLine, type HeaderErrors, type InvoiceHeader } from '@/features/invoices/form';
 import { money, personName } from '@/features/invoices/text';
+import { idcLinesLeft, idcNotes, invoiceLineFromIdc, loadIdcForConvert, ordersOfIdcLines } from '@/features/inward-dcs/convert';
+import { defaultRate, getPartMeta } from '@/features/parts/api';
 import { getParty, type Party } from '@/features/parties/api';
 import { ItemsSection } from '@/features/quotations/components/ItemsSection';
 import { SummaryCard } from '@/features/quotations/components/SummaryCard';
@@ -37,7 +43,7 @@ import { useDocumentDeductions } from '@/features/tax/useDocumentDeductions';
 import { notify } from '@/lib/notify';
 import { guardOverOrder } from '@/lib/overOrder';
 import { useHide } from '@/lib/privacy';
-import { spacing, useColors, useThemed, type Colors } from '@/theme';
+import { spacing, type, useColors, useThemed, type Colors } from '@/theme';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -53,7 +59,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * Billing more than the Sales Order has asks first ("Approve anyway"). Leaving with changes asks first.
  */
 export default function InvoiceForm() {
-  const { id, duplicateFrom, fromSo, fromProforma, proforma } = useLocalSearchParams<{ id?: string; duplicateFrom?: string; fromSo?: string; fromProforma?: string; proforma?: string }>();
+  const { id, duplicateFrom, fromSo, fromProforma, proforma, fromDc, fromIdc } = useLocalSearchParams<{ id?: string; duplicateFrom?: string; fromSo?: string; fromProforma?: string; proforma?: string; fromDc?: string; fromIdc?: string }>();
   const editing = Boolean(id);
   const duplicating = !id && Boolean(duplicateFrom);
   const fromOrder = !id && !duplicateFrom && Boolean(fromSo);
@@ -85,8 +91,10 @@ export default function InvoiceForm() {
   const [problem, setProblem] = useState<{ key: string; message: string } | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const [extraChoice, setExtraChoice] = useState<string | null>(null);
+  // "+ Multiple DC": the list is read each time it opens.
+  const [dcPicker, setDcPicker] = useState<{ sources?: DcSource[] } | null>(null);
   // A new invoice is ready at once; one to edit, copy or make from an order once it has been read.
-  const [ready, setReady] = useState(!sourceId);
+  const [ready, setReady] = useState(!sourceId && !fromDc && !fromIdc);
 
   const { fields } = useCustomFieldDefs(DOCUMENT_TYPE.INVOICE);
   const series = useDocumentSeries(DOCUMENT_TYPE.INVOICE, header.billingLocationId);
@@ -146,15 +154,118 @@ export default function InvoiceForm() {
       router.back();
       return;
     }
-    const f = formFromInvoice(saved, party, duplicating || fromProf, order);
+    // Made from DCs: no order lines are offered (the web's rule), and each line shows its DC again.
+    const dcIds = [...new Set((saved.items ?? []).map((it) => it.dcItem?.dcId ?? it.dcItem?.deliveryChallan?.id).filter(Boolean))] as string[];
+    const f = formFromInvoice(saved, party, duplicating || fromProf, dcIds.length ? null : order);
     setHeader(f.header);
-    setLines(f.lines);
+    // A line made from an Inward DC line shows it again.
+    setLines(
+      f.lines.map((l) => {
+        const item = l.idcItemId ? (saved.items ?? []).find((it) => it.idcItemId === l.idcItemId) : null;
+        const link = item?.inwardLinks?.find((x) => (x.inwardDcItemId ?? x.inwardDcItem?.id) === item.idcItemId);
+        const source = link?.inwardDcItem;
+        return item && source?.inwardDc
+          ? { ...l, ...idcNotes({ idcNumber: source.inwardDc.idcNumber, idcDate: source.inwardDc.idcDate, customerDcNumber: source.customerDcNumber, left: item.idcLeft ?? null, received: Number(source.qty), uom: source.uom ?? '' }) }
+          : l;
+      }),
+    );
+    if (editing && dcIds.length && saved.vendor?.id) {
+      getDcSources(saved.vendor.id, saved.id, dcIds)
+        .then((sources) =>
+          setLines((prev) =>
+            prev.map((l) => {
+              const dc = sources.find((s) => s.lines.some((x) => x.dcItemId === l.dcItemId));
+              const line = dc?.lines.find((x) => x.dcItemId === l.dcItemId);
+              return dc && line ? { ...l, ...dcLineNotes(dc, line) } : l;
+            }),
+          ),
+        )
+        .catch(() => undefined);
+    }
     setExtraDiscount(f.extraDiscount);
     setIsRoundOff(f.isRoundOff);
     deductions.loadFrom(saved as unknown as Record<string, unknown>); // its TDS / TCS come with it
     setReady(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source.data]);
+
+  // ── Lines made from Outward DCs ──
+  /** Adds the picked DCs' lines (at what is left) and fills the header from them. */
+  const addDcs = (picked: DcSource[]) => {
+    const kept = lines.filter((l) => l.partName.trim());
+    const on = new Set(kept.map((l) => l.dcItemId).filter(Boolean));
+    const added = picked.flatMap((dc) => dc.lines.filter((l) => l.left > 0 && !on.has(l.dcItemId)).map((l) => lineFromDc(dc, l)));
+    const next = [...kept, ...added];
+    setLines(next.length ? next : [newLine()]);
+    setHeader((h) => ({ ...h, ...headerWithDcs(h, next) }));
+    setDcPicker(null);
+    setProblem(null);
+  };
+  const openDcPicker = () => {
+    if (!header.party) return;
+    setDcPicker({});
+    getDcSources(header.party.id, id)
+      .then((sources) => setDcPicker((p) => (p ? { sources } : p)))
+      .catch((e) => {
+        setDcPicker(null);
+        Alert.alert('Could not load the DCs.', message(e));
+      });
+  };
+
+  // ?fromDc=ID: the invoice starts from that Outward DC (its customer, places and lines).
+  const fromDcDone = useRef(false);
+  useEffect(() => {
+    if (!fromDc || editing || fromDcDone.current) return;
+    fromDcDone.current = true;
+    (async () => {
+      const dc = await getDeliveryChallan(fromDc);
+      const party = await getParty(dc.vendor!.id).catch(() => dc.vendor as unknown as Party);
+      const source = (await getDcSources(party.id)).find((s) => s.id === fromDc);
+      if (!source) {
+        Alert.alert(DC_INVOICE_TEXT.NONE);
+        router.back();
+        return;
+      }
+      const next = source.lines.filter((l) => l.left > 0).map((l) => lineFromDc(source, l));
+      setLines(next);
+      setHeader((h) => {
+        const base = { ...h, party, supplyType: party.supplyType || h.supplyType, billingAddressId: dc.billingAddressId ?? '', billingLocationId: dc.billingLocationId ?? '', shippingLocationId: dc.shippingLocationId ?? '' };
+        return { ...base, ...headerWithDcs(base, next) };
+      });
+      setReady(true);
+    })().catch((e) => {
+      Alert.alert('Could not load the DC.', message(e));
+      router.back();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromDc]);
+
+  // ?fromIdc=ID: the invoice starts from that Inward DC's lines with a Balance; the user types each quantity.
+  const fromIdcDone = useRef(false);
+  useEffect(() => {
+    if (!fromIdc || editing || fromIdcDone.current) return;
+    fromIdcDone.current = true;
+    (async () => {
+      const [idc, parts] = await Promise.all([loadIdcForConvert(fromIdc), getPartMeta()]);
+      const party = await getParty(idc.vendorId);
+      const left = idcLinesLeft(idc);
+      const orders = ordersOfIdcLines(left);
+      const only = orders.length === 1 ? orders[0]! : null;
+      setHeader((h) => ({
+        ...h,
+        party,
+        shipToId: defaultShipToId(party),
+        supplyType: orders[0]?.supplyType || party.supplyType || h.supplyType,
+        ...(only && { customerPoNumber: only.customerPoNumber ?? '', poDate: only.poDate?.slice(0, 10) ?? '' }),
+      }));
+      setLines(left.map((l) => invoiceLineFromIdc(l, idc, defaultRate(parts))));
+      setReady(true);
+    })().catch(() => {
+      Alert.alert(IDC_CONVERT_TEXT.LOAD_FAILED);
+      router.back();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromIdc]);
 
   // What kind of edit this is (the web's rules).
   const editingApproved = editing && inv?.status === INVOICE_STATUS.APPROVED;
@@ -188,7 +299,9 @@ export default function InvoiceForm() {
   const amount = (v: number) => (hide.hidden ? hide.rupees(0) : money(v));
 
   // ── Leaving with changes asks first (the series chosen by default is not a change) ──
-  const snapshot = JSON.stringify({ header: { ...header, party: header.party?.id, seriesId: null, bankAccountId: null }, lines, extraDiscount, isRoundOff, deduction: [deductions.ticked, deductions.sectionIds] });
+  // The notes under a line (read after the form opens) are not changes.
+  const typed = lines.map(({ sourceNotes: _n, overNote: _o, emptyQtyNote: _e, dcRef: _d, ...l }) => l);
+  const snapshot = JSON.stringify({ header: { ...header, party: header.party?.id, seriesId: null, bankAccountId: null }, lines: typed, extraDiscount, isRoundOff, deduction: [deductions.ticked, deductions.sectionIds] });
   const baseline = useRef<string | null>(null);
   const leaving = useRef(false);
   useEffect(() => {
@@ -286,6 +399,13 @@ export default function InvoiceForm() {
     setBanner(null);
     // A mistake in a field is shown at that field (the screen scrolls to it); only what has no field of its own goes in the banner.
     if (lineFail) setProblem(lineFail);
+    // DCs going to different places: the Ship To is the user's to pick.
+    if (!header.shipToId) {
+      folds.show('vendor');
+      setBanner(DC_INVOICE_TEXT.PICK_SHIP_TO);
+      form.toTop();
+      return;
+    }
     const customKey = head.custom ? Object.keys(head.custom)[0] : undefined;
     const anchor = head.party ? 'party' : head.invoiceDate ? 'invoiceDate' : customKey ? `custom:${customKey}` : lineFail ? `line:${lineFail.key}` : null;
     if (anchor) {
@@ -372,6 +492,7 @@ export default function InvoiceForm() {
           <ItemsSection
             lines={lines}
             onChange={(next) => {
+              setHeader((h) => ({ ...h, ...poAfterLines(h, lines, next) }));
               setLines(next);
               setProblem(null);
             }}
@@ -381,6 +502,13 @@ export default function InvoiceForm() {
             tick={{ on: 'Billed on this invoice', off: 'Not billed now (stays open on the order)' }}
             hideTitle
           />
+          {/* "+ Multiple DC": not on an approved invoice, nor on one made from a Sales Order. */}
+          {!wasApproved && !header.so ? (
+            <View style={{ gap: spacing.xs, marginTop: spacing.md }}>
+              <Button title={`+ ${DC_INVOICE_TEXT.FROM_DC}`} tone="secondary" disabled={!header.party} onPress={openDcPicker} />
+              {!header.party ? <Text style={{ ...type.footnote, color: colors.muted }}>{DC_INVOICE_TEXT.PICK_CUSTOMER_FIRST}</Text> : null}
+            </View>
+          ) : null}
         </HeaderSection>
 
         {extra > 0 ? (
@@ -403,6 +531,19 @@ export default function InvoiceForm() {
         ) : null}
       </ScrollView>
       </FormScrollProvider>
+      <MultiPickSheet
+        visible={dcPicker !== null}
+        title={DC_INVOICE_TEXT.PICKER_TITLE}
+        description={DC_INVOICE_TEXT.PICKER_DESCRIPTION}
+        rows={dcPicker?.sources ? dcPickRows(dcPicker.sources, header.billingAddressId, lines) : undefined}
+        blockedFor={dcPicker?.sources ? dcBlocked(dcPicker.sources, lines) : undefined}
+        searchPlaceholder={DC_INVOICE_TEXT.SEARCH}
+        emptyText={DC_INVOICE_TEXT.NONE}
+        noMatchText={DC_INVOICE_TEXT.NO_MATCH}
+        addText={DC_INVOICE_TEXT.ADD}
+        onAdd={(ids) => addDcs((dcPicker?.sources ?? []).filter((d) => ids.includes(d.id)))}
+        onClose={() => setDcPicker(null)}
+      />
       <View style={styles.bar}>
         {/* Edited after approval: it goes for approval again, never back to Draft. */}
         {wasApproved ? null : (

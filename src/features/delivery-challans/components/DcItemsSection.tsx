@@ -1,8 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
-import { QUANTITY_TEXT } from 'floman-shared/constants';
+import { DC_SO_TEXT, IDC_CONVERT_TEXT, INWARD_USE_TEXT, QUANTITY_TEXT, REFERENCE_LABEL, referenceText } from 'floman-shared/constants';
+import { DOCUMENT_NAMES } from 'floman-shared/documentTypes';
 import { PERMISSIONS } from 'floman-shared/permissions';
-import { qtyTextAllowed } from 'floman-shared/quantity';
+import { qtyTextAllowed, sameUnit } from 'floman-shared/quantity';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/AppText';
@@ -74,7 +75,32 @@ export function DcItemsSection({ lines, onChange, problem }: {
                     <Ionicons name="chevron-down" size={18} color={colors.muted} />
                   </Pressable>
                   {failed ? <Text style={[styles.error, { color: colors.danger }]}>{failed}</Text> : null}
+                  {/* Its Sales Order and PO, while it still holds that order line's part. */}
+                  {line.soRef && (!line.linkPartId || line.partId === line.linkPartId) ? (
+                    <>
+                      <Text style={styles.small}>{[`${DOCUMENT_NAMES.SALES_ORDER}: ${line.soRef.soNumber}`, line.soRef.po && referenceText(REFERENCE_LABEL.PO_NO, line.soRef.po)].filter(Boolean).join(' · ')}</Text>
+                      {line.soRef.uom && line.uom && !sameUnit(line.soRef.uom, line.uom) ? (
+                        <Text style={[styles.small, { color: colors.warnText }]}>{DC_SO_TEXT.unitDiffers(line.partName, line.soRef.uom, line.uom)}</Text>
+                      ) : null}
+                    </>
+                  ) : null}
                 </View>
+
+                {/* The customer's material this line sends (Convert Inward DC to Outward DC). */}
+                {line.idcUse && line.partId === line.linkPartId ? (
+                  <View style={{ gap: spacing.xs }}>
+                    <Text style={styles.small}>{`${IDC_CONVERT_TEXT.FROM_IDC}: ${line.idcUse.idcNumber} · Balance ${line.idcUse.left} ${line.idcUse.uom}`}</Text>
+                    <Field
+                      label="Using"
+                      value={line.idcUse.using}
+                      onChangeText={(v) => qtyTextAllowed(v) && update(line.key, (l) => ({ ...l, idcUse: l.idcUse ? { ...l.idcUse, using: v } : null }))}
+                      placeholder="0"
+                      keyboardType="decimal-pad"
+                      suffix={line.idcUse.uom}
+                    />
+                    {!(Number(line.idcUse.using) > 0) ? <Text style={[styles.small, { color: colors.warnText }]}>{INWARD_USE_TEXT.TYPE_USING}</Text> : null}
+                  </View>
+                ) : null}
 
                 <View style={styles.pair}>
                   <View style={{ flex: 1 }}>

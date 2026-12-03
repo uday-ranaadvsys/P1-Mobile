@@ -120,6 +120,13 @@ export type FormLine = {
   idcItemId?: string | null;
   /** The part of the line it is linked to (Sales Order, DC or Inward DC): another part drops the link. */
   linkPartId?: string | null;
+  /** Made from a DC / Inward DC: what stands under the part, the warning past `max`, and what an empty Qty asks. */
+  sourceNotes?: string[];
+  overNote?: { max: number; text: string };
+  emptyQtyNote?: string;
+  dcRef?: import('@/features/invoices/dcSources').DcRef;
+  /** A Sales Order line made from an Inward DC line (Convert to SO). */
+  fromIdcItemId?: string | null;
   maxQty?: number;
   /** The customer declined this Quotation line: it is marked rejected on the Quotation (a Sales Order made from it). */
   rejected?: boolean;

@@ -11,11 +11,14 @@ export type DcItem = {
   hsn?: string | null;
   qty: number | string;
   returnedQty?: number | string;
+  /** What live invoices billed of it, in its own unit. */
+  invoicedQty?: number | string;
   uom: string;
   unitPrice?: number | string | null;
   totalAmount?: number | string | null;
   remarks?: string | null;
   soItemId?: string | null;
+  soItem?: { uom?: string | null; salesOrder?: { id: string; soNumber: string; customerPoNumber?: string | null; poDate?: string | null } | null } | null;
   isConverted?: boolean;
   convertedUnit?: number | string | null;
   part?: { id: string; name: string; uom?: string | null; hsn?: string | null } | null;
@@ -67,6 +70,8 @@ export type DeliveryChallan = {
   inwardLogs?: { id: string; inwardNumber?: string; inwardDate: string; isCancelled?: boolean }[];
   /** The live invoices using it (list only): its Cancel waits for them. */
   usedOnInvoices?: string[];
+  /** Can be invoiced now (Non-returnable Created or Returnable sent, with something left). */
+  canInvoice?: boolean;
   auditLogs?: HistoryEntry[];
 };
 

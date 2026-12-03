@@ -1,3 +1,4 @@
+import { SYSTEM_DEFAULTS } from 'floman-shared/constants';
 import { api, apiWithMessage, type Meta } from '@/api/client';
 
 export type PartGroup = { id: string; name: string };
@@ -82,6 +83,10 @@ export async function getPart(id: string): Promise<Part> {
 }
 
 /** The groups, GST rates and units the part form offers (GET /parts/meta). */
+/** A part with no GST rate of its own takes the company's default rate (the flagged one, else the first, else 18). */
+export const defaultRate = (meta?: { taxRates: TaxRate[] } | null) =>
+  Number(meta?.taxRates.find((r) => r.isDefault)?.percentage ?? meta?.taxRates[0]?.percentage ?? SYSTEM_DEFAULTS.DEFAULT_TAX_RATE);
+
 export type PartMeta = { classifications: PartGroup[]; taxRates: TaxRate[]; uoms: Uom[] };
 export const getPartMeta = () => api<PartMeta>('/parts/meta');
 

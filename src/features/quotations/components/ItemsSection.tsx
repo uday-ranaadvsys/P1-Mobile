@@ -21,7 +21,7 @@ import { PartForm } from '@/features/parts/components/PartForm';
 import { formatMoney } from '@/lib/format';
 import { useHide } from '@/lib/privacy';
 import { spacing, type, useColors, useThemed, type Colors } from '@/theme';
-import { newLine, priced, withPart, withRate, withRateWithTax, withTaxRate, type FormLine } from '../form';
+import { linkKept, newLine, priced, withPart, withRate, withRateWithTax, withTaxRate, type FormLine } from '../form';
 import { PartSheet } from './PartSheet';
 
 /** Digits and one point only, as typed ("12.5"). */
@@ -176,6 +176,8 @@ export function ItemsSection({ lines, onChange, supplyType, problem, hideTitle, 
                   <Ionicons name="chevron-down" size={18} color={colors.muted} />
                 </Pressable>
                 {failed ? <Text style={[styles.error, { color: colors.danger }]}>{failed}</Text> : null}
+                {/* What the line is made from (DC / Inward DC), while it still holds that part. */}
+                {linkKept(line) ? line.sourceNotes?.map((note) => <Text key={note} style={styles.small}>{note}</Text>) : null}
                 {line.approverRemarks ? (
                   <View style={[styles.remark, { borderColor: colors.warnText }]}>
                     <Ionicons name="alert-circle" size={16} color={colors.warnText} />
@@ -198,6 +200,8 @@ export function ItemsSection({ lines, onChange, supplyType, problem, hideTitle, 
                     suffix={line.uom || 'UOM'}
                   />
                   {line.maxQty !== undefined ? <Text style={styles.small}>{`Up to ${line.maxQty} left`}</Text> : null}
+                  {linkKept(line) && line.emptyQtyNote && !(Number(line.qty) > 0) ? <Text style={[styles.small, { color: colors.warnText }]}>{line.emptyQtyNote}</Text> : null}
+                  {linkKept(line) && line.overNote && Number(line.qty) > line.overNote.max ? <Text style={[styles.small, { color: colors.warnText }]}>{line.overNote.text}</Text> : null}
                   {/* Drafts holding this order line: "1 on draft GRN-22" */}
                   {line.heldBy?.map((h) => (
                     <Text key={h.number} style={[styles.small, { color: colors.warnText }]}>{QUANTITY_TEXT.heldBy(h.qty, h.number)}</Text>

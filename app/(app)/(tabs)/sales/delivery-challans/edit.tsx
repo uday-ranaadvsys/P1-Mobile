@@ -1,13 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
-import { DC_TYPE, DOCUMENT_EDIT_TEXT, QUANTITY_TEXT } from 'floman-shared/constants';
+import { DC_INVOICE_TEXT, DC_SO_TEXT, DC_TYPE, DOCUMENT_EDIT_TEXT, IDC_CONVERT_TEXT, QUANTITY_TEXT, REFERENCE_LABEL, referenceText } from 'floman-shared/constants';
 import { isDraftNumber } from 'floman-shared/documentNumber';
 import { DOCUMENT_NAMES, DOCUMENT_TYPE } from 'floman-shared/documentTypes';
 import { PERMISSIONS } from 'floman-shared/permissions';
-import { DC_STATUS, ORDERED_SO_STATUSES } from 'floman-shared/statuses';
+import { DC_STATUS, ORDERED_SO_STATUSES, SO_STATUS } from 'floman-shared/statuses';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '@/components/AppText';
 import { Button } from '@/components/Button';
+import { MultiPickSheet } from '@/components/MultiPickSheet';
 import { ErrorBanner, NoticeBanner } from '@/components/FormParts';
 import { EDIT_FOLDS, NEW_FOLDS, useFolds, useItemsSummary } from '@/components/FoldCard';
 import { FormScrollProvider, useFormScroll } from '@/components/FormScroll';
@@ -18,16 +20,19 @@ import { useSession } from '@/features/auth/session';
 import { createDeliveryChallan, getDeliveryChallan, updateDeliveryChallan } from '@/features/delivery-challans/api';
 import { DcItemsSection } from '@/features/delivery-challans/components/DcItemsSection';
 import { HeaderSection } from '@/features/delivery-challans/components/HeaderSection';
-import { buildPayload, formFromChallan, headerErrors, headerFromSalesOrder, lineAmount, lineProblem, linesFromSalesOrder, newHeader, newLine, usedLines, type DcHeader, type DcLine, type HeaderErrors } from '@/features/delivery-challans/form';
+import { buildPayload, defaultShipToId, formFromChallan, headerErrors, headerForOrders, headerFromSalesOrder, linesToAdd, ordersOnLines, lineAmount, lineProblem, linesFromSalesOrder, newHeader, newLine, usedLines, type DcHeader, type DcLine, type HeaderErrors } from '@/features/delivery-challans/form';
 import { EDITABLE_AFTER_SENT, personName } from '@/features/delivery-challans/text';
 import { SeriesBadge } from '@/features/documents/components/SeriesBadge';
 import { useCustomFieldDefs } from '@/features/documents/useCustomFieldDefs';
 import { useDocumentSeries } from '@/features/documents/useDocumentSeries';
+import { dcLineFromIdc, idcLinesLeft, loadIdcForConvert } from '@/features/inward-dcs/convert';
 import { getParty, type Party } from '@/features/parties/api';
-import { getSalesOrder } from '@/features/sales-orders/api';
+import { defaultRate, getPartMeta } from '@/features/parts/api';
+import { getSalesOrder, listSalesOrders, type SalesOrder } from '@/features/sales-orders/api';
+import { formatDate } from '@/lib/format';
 import { guardOverOrder } from '@/lib/overOrder';
 import { notify } from '@/lib/notify';
-import { spacing, useColors, useThemed, type Colors } from '@/theme';
+import { spacing, type, useColors, useThemed, type Colors } from '@/theme';
 
 const NAME = DOCUMENT_NAMES[DOCUMENT_TYPE.DELIVERY_CHALLAN];
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -44,7 +49,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * Save Draft and Create Outward DC. Sending more than the Sales Order has asks first. Leaving with changes asks first.
  */
 export default function DeliveryChallanForm() {
-  const { id, duplicateFrom, fromSo } = useLocalSearchParams<{ id?: string; duplicateFrom?: string; fromSo?: string }>();
+  const { id, duplicateFrom, fromSo, fromIdc } = useLocalSearchParams<{ id?: string; duplicateFrom?: string; fromSo?: string; fromIdc?: string }>();
   const editing = Boolean(id);
   const duplicating = !id && Boolean(duplicateFrom);
   const fromOrder = !id && !duplicateFrom && Boolean(fromSo);
@@ -69,8 +74,9 @@ export default function DeliveryChallanForm() {
   const [problem, setProblem] = useState<{ key: string; message: string } | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const [loadingSo, setLoadingSo] = useState(false);
+  const [soPicker, setSoPicker] = useState<{ orders?: SalesOrder[] } | null>(null);
   // A new challan is ready at once; one to edit, copy or make from an order once it has been read.
-  const [ready, setReady] = useState(!sourceId);
+  const [ready, setReady] = useState(!sourceId && !fromIdc);
 
   const { fields } = useCustomFieldDefs(DOCUMENT_TYPE.DELIVERY_CHALLAN);
   const series = useDocumentSeries(DOCUMENT_TYPE.DELIVERY_CHALLAN, header.billingLocationId);
@@ -120,6 +126,28 @@ export default function DeliveryChallanForm() {
     setReady(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source.data]);
+
+  // ?fromIdc=ID: the challan starts from that Inward DC's lines at their Balance.
+  const idcDone = useRef(false);
+  useEffect(() => {
+    if (!fromIdc || editing || idcDone.current) return;
+    idcDone.current = true;
+    (async () => {
+      const [idc, parts] = await Promise.all([loadIdcForConvert(fromIdc), getPartMeta()]);
+      const party = await getParty(idc.vendorId);
+      const next = idcLinesLeft(idc).map((l) => dcLineFromIdc(l, idc, defaultRate(parts)));
+      setHeader((h) => {
+        const base = { ...h, party, shipToId: defaultShipToId(party) };
+        return { ...base, ...headerForOrders(base, [], next) };
+      });
+      setLines(next);
+      setReady(true);
+    })().catch(() => {
+      Alert.alert(IDC_CONVERT_TEXT.LOAD_FAILED);
+      router.back();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromIdc]);
 
   // What kind of edit this is (the web's rules).
   const wasSent = editing && Boolean(dc && EDITABLE_AFTER_SENT.includes(dc.status));
@@ -174,21 +202,51 @@ export default function DeliveryChallanForm() {
     }));
   };
 
-  // A Sales Order picked in the form: its customer, places, PO and (when no line is filled in yet) its lines come in.
-  const pickSalesOrder = async (soId: string | null) => {
-    if (!soId) {
-      change({ so: null });
-      return;
-    }
+  // ── "+ Multiple SO": lines of the customer's approved orders that still have something to send ──
+  const orderNumbers = ordersOnLines(lines).map((o) => o.soNumber).join(', ') || (header.so?.number ?? '');
+  const openSoPicker = () => {
+    if (!header.party) return;
+    const vendorId = header.party.id;
+    setSoPicker({});
+    (async () => {
+      const { rows } = await listSalesOrders(1, 100, { vendorId, status: [SO_STATUS.APPROVED, SO_STATUS.PARTIALLY_INVOICED].join(',') });
+      // An order already on the DC shows again only while one of its lines still has something to send.
+      const onDc = new Set(ordersOnLines(lines).map((o) => o.soId));
+      const spent = new Set<string>();
+      await Promise.all([...onDc].map(async (soId) => {
+        if (linesToAdd(await getSalesOrder(soId, undefined, id), lines).length === 0) spent.add(soId);
+      }));
+      setSoPicker((p) => (p ? { orders: rows.filter((o) => !spent.has(o.id)) } : p));
+    })().catch((error) => {
+      setSoPicker(null);
+      Alert.alert('Could not load the Sales Orders', message(error));
+    });
+  };
+  const addOrders = async (ids: string[]) => {
+    setSoPicker(null);
     setLoadingSo(true);
     try {
-      const so = await getSalesOrder(soId);
-      const party = so.vendor?.id ? await getParty(so.vendor.id).catch(() => so.vendor as unknown as Party) : null;
-      setHeader((h) => headerFromSalesOrder(h, so, party));
-      if (used.length === 0) setLines(linesFromSalesOrder(so));
-      setErrors((e) => ({ ...e, party: undefined }));
-    } catch (e) {
-      Alert.alert('Could not load the Sales Order', message(e));
+      let next = lines.filter((l) => l.partName.trim());
+      let head = header;
+      const empty: string[] = [];
+      for (const soId of ids) {
+        const so = await getSalesOrder(soId, undefined, id);
+        const added = linesToAdd(so, next);
+        if (!added.length) {
+          empty.push(DC_SO_TEXT.nothingLeft(so.soNumber));
+          continue;
+        }
+        // The first order on an empty DC brings its places and Ship To.
+        if (next.length === 0) head = { ...headerFromSalesOrder(head, so, head.party), so: head.so, poNo: head.poNo, poDate: head.poDate };
+        next = [...next, ...added];
+      }
+      const lineList = next.length ? next : [newLine()];
+      setHeader({ ...head, ...headerForOrders(head, lines, lineList) });
+      setLines(lineList);
+      setProblem(null);
+      if (empty.length) Alert.alert(empty.join('\n'));
+    } catch (error) {
+      Alert.alert('Could not load the Sales Order', message(error));
     } finally {
       setLoadingSo(false);
     }
@@ -332,20 +390,41 @@ export default function DeliveryChallanForm() {
           folds={folds}
           itemsSummary={itemsSummary}
           billingLocked={numbered}
-          onPickSalesOrder={(soId) => void pickSalesOrder(soId)}
-          loadingSource={loadingSo}
+          salesOrders={orderNumbers}
         >
           <DcItemsSection
             lines={lines}
             onChange={(next) => {
+              // The last line of an order removed: its order and PO leave the header.
+              setHeader((h) => ({ ...h, ...headerForOrders(h, lines, next) }));
               setLines(next);
               setProblem(null);
             }}
             problem={problem}
           />
+          <View style={{ gap: spacing.xs, marginTop: spacing.md }}>
+            <Button title={`+ ${DC_SO_TEXT.FROM_SO}`} tone="secondary" disabled={!header.party || loadingSo} busy={loadingSo} onPress={openSoPicker} />
+            {!header.party ? <Text style={{ ...type.footnote, color: colors.muted }}>{DC_INVOICE_TEXT.PICK_CUSTOMER_FIRST}</Text> : null}
+          </View>
         </HeaderSection>
       </ScrollView>
       </FormScrollProvider>
+      <MultiPickSheet
+        visible={soPicker !== null}
+        title={DC_SO_TEXT.PICKER_TITLE}
+        description={DC_SO_TEXT.PICKER_DESCRIPTION}
+        rows={soPicker?.orders?.map((o) => ({
+          id: o.id,
+          title: o.soNumber,
+          notes: [[o.customerPoNumber && referenceText(REFERENCE_LABEL.PO_NO, o.customerPoNumber), o.orderDate && formatDate(o.orderDate)].filter(Boolean).join(' · ')].filter(Boolean),
+        }))}
+        searchPlaceholder={DC_SO_TEXT.SEARCH}
+        emptyText={DC_SO_TEXT.NONE}
+        noMatchText={DC_SO_TEXT.NO_MATCH}
+        addText={DC_SO_TEXT.ADD}
+        onAdd={(ids) => void addOrders(ids)}
+        onClose={() => setSoPicker(null)}
+      />
       <View style={styles.bar}>
         {/* Sent and edited: it goes for approval, never back to Draft. */}
         {wasSent ? null : (
