@@ -1,11 +1,16 @@
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/AppText';
 import { formatDate } from '@/lib/format';
 import { spacing, type, useColors, useThemed, type Colors } from '@/theme';
 import type { DcReturn } from '../api';
 
 /** The returns of a Returnable DC, as the web lists them: what came back, what went back to Inward DCs, the vehicle. */
-export function ReturnsList({ returns }: { returns: DcReturn[] }) {
+export function ReturnsList({ returns, onEdit, onCancel }: {
+  returns: DcReturn[];
+  /** Set when this user may do it; a cancelled return has neither. */
+  onEdit?: (entry: DcReturn) => void;
+  onCancel?: (entry: DcReturn) => void;
+}) {
   const styles = useThemed(makeStyles);
   const colors = useColors();
   if (!returns.length) return <Text style={styles.empty}>Nothing has come back yet.</Text>;
@@ -26,6 +31,20 @@ export function ReturnsList({ returns }: { returns: DcReturn[] }) {
             {r.vehicleNo ? <Text style={styles.small}>Return vehicle {r.vehicleNo}</Text> : null}
             {r.remarks ? <Text style={[styles.small, { fontStyle: 'italic' }]}>“{r.remarks}”</Text> : null}
             {r.isCancelled && r.cancellationReason ? <Text style={[styles.small, { color: colors.danger }]}>Cancelled: “{r.cancellationReason}”</Text> : null}
+            {!r.isCancelled && (onEdit || onCancel) ? (
+              <View style={styles.actions}>
+                {onEdit ? (
+                  <Pressable onPress={() => onEdit(r)} accessibilityRole="button" accessibilityLabel={`Edit ${r.inwardNumber ?? 'return'}`} style={styles.action}>
+                    <Text style={[styles.actionText, { color: colors.ink }]}>Edit</Text>
+                  </Pressable>
+                ) : null}
+                {onCancel ? (
+                  <Pressable onPress={() => onCancel(r)} accessibilityRole="button" accessibilityLabel={`Cancel entry ${r.inwardNumber ?? ''}`} style={styles.action}>
+                    <Text style={[styles.actionText, { color: colors.danger }]}>Cancel entry</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
           </View>
         );
       })}
@@ -41,5 +60,8 @@ const makeStyles = (c: Colors) =>
     number: { ...type.headline, color: c.ink },
     body: { ...type.subhead, color: c.ink },
     small: { ...type.footnote, color: c.muted },
+    actions: { flexDirection: 'row', gap: spacing.lg },
+    action: { minHeight: 44, justifyContent: 'center' },
+    actionText: { ...type.subhead, fontWeight: '600', textDecorationLine: 'underline' },
     empty: { ...type.subhead, color: c.muted, textAlign: 'center', paddingVertical: spacing.lg },
   });

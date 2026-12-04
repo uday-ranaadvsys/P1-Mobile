@@ -155,3 +155,15 @@ export const dcEditCheck = async (id: string) => (await api<{ block: EditBlock |
 
 /** Records goods that came back on a Returnable DC (POST /delivery-challans/:id/inwards). */
 export const recordDcReturn = (id: string, body: Record<string, unknown>) => apiWithMessage<{ inwardNumber: string }>(`/delivery-challans/${id}/inwards`, { method: 'POST', body });
+
+/** Corrects a recorded return: its own lines and what each gave back (PUT; the DC's Update). */
+export const editDcReturn = (id: string, inwardId: string, body: Record<string, unknown>) => apiWithMessage<unknown>(`/delivery-challans/${id}/inwards/${inwardId}`, { method: 'PUT', body });
+
+/** Cancels a recorded return: its quantities come off the DC (the DC's Approve). */
+export const cancelDcReturn = (id: string, inwardId: string, reason: string) => apiWithMessage<unknown>(`/delivery-challans/${id}/inwards/${inwardId}/cancel`, { method: 'POST', body: { reason } });
+
+/** Closes the returns, with the customer material used up (the DC's Approve). */
+export const markDcFullyReturned = (id: string, body: { reason: string; waste: { inwardUseId: string; qty: number }[] }) => apiWithMessage<unknown>(`/delivery-challans/${id}/mark-fully-returned`, { method: 'POST', body });
+
+/** Changes how much should come back on a line (the DC's Approve). */
+export const setDcExpectedReturn = (id: string, itemId: string, body: { expectedReturnQty: number; reason: string }) => apiWithMessage<unknown>(`/delivery-challans/${id}/items/${itemId}/expected-return`, { method: 'PATCH', body });

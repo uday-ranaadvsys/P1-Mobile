@@ -25,8 +25,11 @@ export const returnsOpen = (dc: Pick<DeliveryChallan, 'type' | 'status'>) =>
 
 export const hasPendingReturn = (dc: DeliveryChallan) => returnsOpen(dc) && (dc.items ?? []).some((item) => stillOut(item) > 0);
 
-/** The customer's material of the line still out, per Inward DC use. */
-export const materialOut = (item: DcItem) =>
+/**
+ * The customer's material of the line still out, per Inward DC use. `own`: what the return being edited gave back,
+ * which counts as out again.
+ */
+export const materialOut = (item: DcItem, own: Record<string, number> = {}) =>
   (item.inwardUses ?? [])
-    .map((u) => ({ ...u, out: roundQty(Number(u.usedQty) - Number(u.returnedQty ?? 0) - Number(u.wasteQty ?? 0)) }))
-    .filter((u) => u.out > 0);
+    .map((u) => ({ ...u, out: roundQty(Number(u.usedQty) - Number(u.returnedQty ?? 0) - Number(u.wasteQty ?? 0) + (own[u.id] ?? 0)) }))
+    .filter((u) => u.out > 0 || (own[u.id] ?? 0) > 0);

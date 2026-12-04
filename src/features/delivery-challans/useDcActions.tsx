@@ -14,7 +14,8 @@ import { useSession } from '@/features/auth/session';
 import { getDocumentLock } from '@/features/company/api';
 import { notify } from '@/lib/notify';
 import { sharePdf } from '@/lib/sharePdf';
-import { cancelDeliveryChallan, dcEditCheck, restoreDeliveryChallan, type DeliveryChallan } from './api';
+import { cancelDeliveryChallan, dcEditCheck, getDeliveryChallan, restoreDeliveryChallan, type DeliveryChallan } from './api';
+import { MarkReturnedSheet } from './components/ReturnSheets';
 import { hasPendingReturn, returnsOpen } from './returns';
 import { pdfName } from './text';
 import { cancelEntry, convertEntry, duplicateEntry, editEntry, menuItem, openReview, restoreEntry, reviewEntry, sendEntries } from '@/lib/documentMenu';
@@ -25,7 +26,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const NAME = DOCUMENT_NAMES[DOCUMENT_TYPE.DELIVERY_CHALLAN];
 
 /**
- * What an Outward DC can do, as the web's ⋯ menu: Review, Edit, Duplicate, Convert, Share PDF, Send Email, Send WhatsApp, Record Inward Return, View history, Restore, Cancel.
+ * What an Outward DC can do, as the web's ⋯ menu: Review, Edit, Duplicate, Convert, Share PDF, Send Email, Send WhatsApp, Record Inward Return, Mark Fully Returned, View history, Restore, Cancel.
  * `usedOn`: the live invoices using the DC (the detail does not know them: the list sends them per row).
  * An item that doesn't apply now is greyed with the reason (src/lib/documentMenu.ts). `open(doc)` shows the menu; render `sheets` once on the screen.
  * `onHistory`: where View history goes when the screen can show it itself (the detail's History tab).
@@ -38,6 +39,7 @@ export function useDcActions(options: { onHistory?: (dc: DeliveryChallan) => voi
   const [menu, setMenu] = useState(false);
   const [cancelFor, setCancelFor] = useState<DeliveryChallan | null>(null);
   const [restoreFor, setRestoreFor] = useState<DeliveryChallan | null>(null);
+  const [markFor, setMarkFor] = useState<DeliveryChallan | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // The company's "Lock Approved & Cancelled Docs": Edit (sent) and Restore wait while it is on.
@@ -104,6 +106,9 @@ export function useDcActions(options: { onHistory?: (dc: DeliveryChallan) => voi
     onError: (e) => setError(message(e)),
   });
 
+  // The whole DC first: a list row doesn't carry the customer material still out.
+  const markReturned = async (dc: DeliveryChallan) => setMarkFor(await getDeliveryChallan(dc.id).catch(() => dc));
+
   const actionsFor = (dc: DeliveryChallan): SheetAction[] => {
     const cancelled = dc.status === DC_STATUS.CANCELLED;
     const usedOn = dc.usedOnInvoices ?? [];
@@ -133,6 +138,7 @@ export function useDcActions(options: { onHistory?: (dc: DeliveryChallan) => voi
       { label: 'Share PDF', onPress: () => void share(dc) },
       ...sendEntries(DOCUMENT_TYPE.DELIVERY_CHALLAN, dc.id, shareWhy),
       ...(canUpdate ? [menuItem({ label: 'Record Inward Return', onPress: () => router.push({ pathname: '/sales/delivery-challans/return', params: { id: dc.id } }) }, noReturns || (!hasPendingReturn(dc) && MENU_REASON.ALL_BACK))] : []),
+      ...(canCancel ? [menuItem({ label: 'Mark Fully Returned', onPress: () => void markReturned(dc) }, noReturns)] : []),
       {
         label: 'View history',
         onPress: () => (options.onHistory ? options.onHistory(dc) : router.push({ pathname: '/sales/delivery-challans/[id]', params: { id: dc.id, tab: 'history' } })),
@@ -144,6 +150,7 @@ export function useDcActions(options: { onHistory?: (dc: DeliveryChallan) => voi
 
   const sheets = (
     <>
+      <MarkReturnedSheet dc={markFor} onClose={() => setMarkFor(null)} />
       <BusyModal visible={preparing} text="Preparing the PDF…" />
       <ActionSheet visible={menu} title={target?.dcNumber} actions={target ? actionsFor(target) : []} onClose={() => setMenu(false)} />
       <ReasonSheet

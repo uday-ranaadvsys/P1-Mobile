@@ -16,7 +16,8 @@ import { ScreenTitle } from '@/components/ScreenTitle';
 import { ErrorText } from '@/components/Text';
 import { SectionHeader } from '@/components/FormParts';
 import { useSession } from '@/features/auth/session';
-import { getDeliveryChallan } from '@/features/delivery-challans/api';
+import { getDeliveryChallan, type DcItem, type DcReturn } from '@/features/delivery-challans/api';
+import { CancelReturnSheet, ExpectedReturnSheet } from '@/features/delivery-challans/components/ReturnSheets';
 import { ReturnsList } from '@/features/delivery-challans/components/ReturnsList';
 import { StatusPill } from '@/features/delivery-challans/components/StatusPill';
 import { expectedBack, hasPendingReturn, returnedQty, stillOut } from '@/features/delivery-challans/returns';
@@ -48,6 +49,9 @@ export default function DeliveryChallanDetail() {
   const [tab, setTab] = useState<Tab>(tabParam === TAB.HISTORY ? TAB.HISTORY : TAB.ITEMS);
   // The ⋯ menu: Edit, Duplicate, Share PDF, View history (this screen's own tab), Cancel, Restore.
   const actions = useDcActions({ onHistory: () => setTab(TAB.HISTORY) });
+  // The approver's corrections: a return to cancel, a line whose expected return changes.
+  const [cancelEntry, setCancelEntry] = useState<DcReturn | null>(null);
+  const [expectedItem, setExpectedItem] = useState<DcItem | null>(null);
 
   const { data: dc, error, isLoading, refetch } = useQuery({ queryKey: ['delivery-challan', id], queryFn: () => getDeliveryChallan(id!) });
   const fields = useQuery({ queryKey: ['custom-fields', DOCUMENT_TYPE.DELIVERY_CHALLAN], queryFn: () => listCustomFields(DOCUMENT_TYPE.DELIVERY_CHALLAN), retry: false });
@@ -75,6 +79,8 @@ export default function DeliveryChallanDetail() {
   // Cancelled returns are listed too (struck through), as on the web.
   const returns = dc.inwardLogs ?? [];
   const totalOut = roundQty((dc.items ?? []).reduce((sum, l) => sum + stillOut(l), 0));
+  const returnsCorrectable = returnable && dc.status !== DC_STATUS.CANCELLED;
+  const canChangeExpected = returnable && canApprove && ([DC_STATUS.PENDING_RETURN, DC_STATUS.PARTIALLY_RETURNED, DC_STATUS.FULLY_RETURNED] as string[]).includes(dc.status);
   const canRecordReturn = can(PERMISSIONS.DELIVERY_CHALLANS.UPDATE) && hasPendingReturn(dc);
 
   // What to do now, and what was said about it (the web's "next step" card).
@@ -232,6 +238,11 @@ export default function DeliveryChallanDetail() {
                     Returned {returnedQty(item)} · Still out {stillOut(item)} {item.uom}
                   </Text>
                 ) : null}
+                {canChangeExpected ? (
+                  <Pressable onPress={() => setExpectedItem(item)} accessibilityRole="button" accessibilityLabel={`Change expected return of ${item.partName ?? item.part?.name}`} style={styles.change}>
+                    <Text style={styles.changeText}>Change expected</Text>
+                  </Pressable>
+                ) : null}
                 {item.remarks ? <Text style={styles.small}>{item.remarks}</Text> : null}
                 {/* The customer's material it carries: "Customer material: IDC/… · DC No: … · 2 KGS" */}
                 {(item.inwardUses ?? []).map((u) => (
@@ -316,11 +327,19 @@ export default function DeliveryChallanDetail() {
           </View>
         ) : null}
 
-        {tab === TAB.RETURNS ? <ReturnsList returns={returns} /> : null}
+        {tab === TAB.RETURNS ? (
+          <ReturnsList
+            returns={returns}
+            onEdit={returnsCorrectable && can(PERMISSIONS.DELIVERY_CHALLANS.UPDATE) ? (r) => router.push({ pathname: '/sales/delivery-challans/return', params: { id: dc.id, inwardId: r.id } }) : undefined}
+            onCancel={returnsCorrectable && canApprove ? setCancelEntry : undefined}
+          />
+        ) : null}
 
         {tab === TAB.HISTORY ? <HistoryTimeline entries={dc.auditLogs ?? []} /> : null}
       </ScrollView>
       {actions.sheets}
+      <CancelReturnSheet dc={dc} entry={cancelEntry} onClose={() => setCancelEntry(null)} />
+      <ExpectedReturnSheet dc={dc} item={expectedItem} onClose={() => setExpectedItem(null)} />
     </View>
   );
 }
@@ -343,6 +362,8 @@ const makeStyles = (c: Colors) =>
     chipActive: { borderColor: c.brandText, backgroundColor: c.brandTint },
     chipText: { ...type.subhead, fontWeight: '600', color: c.ink },
     line: { padding: spacing.md, gap: spacing.xs },
+    change: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+    changeText: { ...type.subhead, fontWeight: '600', color: c.ink, textDecorationLine: 'underline' },
     lineDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.divider },
     lineTop: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start' },
     lineNo: { ...type.footnote, color: c.faint, width: 18 },
