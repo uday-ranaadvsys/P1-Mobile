@@ -11,6 +11,10 @@ export type DcItem = {
   hsn?: string | null;
   qty: number | string;
   returnedQty?: number | string;
+  /** A converted line's total (qty × conversion). */
+  totalQty?: number | string | null;
+  /** The approver's "should come back", when changed. */
+  expectedReturnQty?: number | string | null;
   /** What live invoices billed of it, in its own unit. */
   invoicedQty?: number | string;
   uom: string;
@@ -23,10 +27,34 @@ export type DcItem = {
   convertedUnit?: number | string | null;
   part?: { id: string; name: string; uom?: string | null; hsn?: string | null } | null;
   /** The customer's material the line carries (Inward DC lines and how much of each). */
-  inwardUses?: { id: string; usedQty: number | string; inwardDcItem?: { uom?: string; customerDcNumber?: string | null; inwardDc?: { idcNumber: string } | null } | null }[];
+  inwardUses?: { id: string; usedQty: number | string; returnedQty?: number | string; wasteQty?: number | string; inwardDcItem?: { uom?: string; customerDcNumber?: string | null; inwardDc?: { idcNumber: string } | null } | null }[];
 };
 
 type PartyAddressText = { text?: string } | null;
+
+/** One return of a Returnable DC (what the customer sent back). */
+export type DcReturn = {
+  id: string;
+  inwardNumber?: string;
+  inwardDate: string;
+  vendorDcNumber?: string | null;
+  vendorDcDate?: string | null;
+  vehicleNo?: string | null;
+  remarks?: string | null;
+  isCancelled?: boolean;
+  cancellationReason?: string | null;
+  receivedBy?: { firstName?: string | null; lastName?: string | null } | null;
+  items?: {
+    id: string;
+    dcItemId?: string | null;
+    receivedQty: number | string;
+    notes?: string | null;
+    part?: { name: string } | null;
+    dcItem?: { partName?: string | null; uom?: string | null } | null;
+    /** What it gave back to each Inward DC. */
+    inwardShares?: { qty: number | string; useId?: string; use?: { inwardDcItem?: { uom?: string; inwardDc?: { idcNumber: string } | null } | null } | null }[];
+  }[];
+};
 
 /** An Outward DC as the list and its detail read it (server: DeliveryChallan). Money arrives as text or numbers. */
 export type DeliveryChallan = {
@@ -66,8 +94,10 @@ export type DeliveryChallan = {
   shippingAddressId?: string | null;
   salesOrder?: { id: string; soNumber: string; orderDate?: string; customerPoNumber?: string } | null;
   items?: DcItem[];
-  /** Returns of a Returnable DC (what the customer sent back), newest first. */
-  inwardLogs?: { id: string; inwardNumber?: string; inwardDate: string; isCancelled?: boolean }[];
+  /** Returns of a Returnable DC, newest first. */
+  inwardLogs?: DcReturn[];
+  /** Why the approver marked it fully returned. */
+  returnClosureNote?: string | null;
   /** The live invoices using it (list only): its Cancel waits for them. */
   usedOnInvoices?: string[];
   /** Can be invoiced now (Non-returnable Created or Returnable sent, with something left). */
@@ -122,3 +152,6 @@ export const restoreDeliveryChallan = (id: string, reason: string) => apiWithMes
 
 /** What stops Edit on a sent Outward DC (only the company's lock), asked before its form opens. */
 export const dcEditCheck = async (id: string) => (await api<{ block: EditBlock | null }>(`/delivery-challans/${id}/edit-check`)).block;
+
+/** Records goods that came back on a Returnable DC (POST /delivery-challans/:id/inwards). */
+export const recordDcReturn = (id: string, body: Record<string, unknown>) => apiWithMessage<{ inwardNumber: string }>(`/delivery-challans/${id}/inwards`, { method: 'POST', body });

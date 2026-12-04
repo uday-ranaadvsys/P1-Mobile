@@ -4,6 +4,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { DC_INVOICE_TEXT, DC_TYPE, DC_TYPE_LABEL, TODAY_GROUP } from 'floman-shared/constants';
 import { DOCUMENT_NAMES, DOCUMENT_TYPE } from 'floman-shared/documentTypes';
 import { PERMISSIONS } from 'floman-shared/permissions';
+import { roundQty } from 'floman-shared/quantity';
 import { DC_STATUS } from 'floman-shared/statuses';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -16,7 +17,9 @@ import { ErrorText } from '@/components/Text';
 import { SectionHeader } from '@/components/FormParts';
 import { useSession } from '@/features/auth/session';
 import { getDeliveryChallan } from '@/features/delivery-challans/api';
+import { ReturnsList } from '@/features/delivery-challans/components/ReturnsList';
 import { StatusPill } from '@/features/delivery-challans/components/StatusPill';
+import { expectedBack, hasPendingReturn, returnedQty, stillOut } from '@/features/delivery-challans/returns';
 import { addressCopy, money, OUT_DC_STATUSES, personName } from '@/features/delivery-challans/text';
 import { useDcActions } from '@/features/delivery-challans/useDcActions';
 import { HistoryTimeline } from '@/features/quotations/components/HistoryTimeline';
@@ -33,7 +36,7 @@ const NAME = DOCUMENT_NAMES[DOCUMENT_TYPE.DELIVERY_CHALLAN];
 /**
  * One Outward DC, as the web's side panel: the value, what to do next, then Items (with what came back and the
  * customer's material each line carries), Details, Returns (a Returnable DC) and History. Review opens the Approve /
- * Return screen for an edit waiting for approval. Recording returns comes in the next build.
+ * Return screen for an edit waiting for approval. Record Inward Return opens its own screen.
  */
 export default function DeliveryChallanDetail() {
   const { id, tab: tabParam } = useLocalSearchParams<{ id: string; tab?: string }>();
@@ -69,7 +72,10 @@ export default function DeliveryChallanDetail() {
   const out = returnable && OUT_DC_STATUSES.includes(dc.status) && dc.validityDate;
   const late = out ? daysAgo(dc.validityDate as string) : 0;
   const amount = (v: number | string | null | undefined) => (hide.hidden ? hide.rupees(0) : money(v));
-  const returns = (dc.inwardLogs ?? []).filter((r) => !r.isCancelled);
+  // Cancelled returns are listed too (struck through), as on the web.
+  const returns = dc.inwardLogs ?? [];
+  const totalOut = roundQty((dc.items ?? []).reduce((sum, l) => sum + stillOut(l), 0));
+  const canRecordReturn = can(PERMISSIONS.DELIVERY_CHALLANS.UPDATE) && hasPendingReturn(dc);
 
   // What to do now, and what was said about it (the web's "next step" card).
   const nextStep = ((): { title: string; body: string } | null => {
@@ -87,9 +93,16 @@ export default function DeliveryChallanDetail() {
         return { title: 'Returned for changes', body: `${said(dc.approvalRemarks)}${approver ? `Returned by ${approver}${dc.returnedAt ? ` on ${formatDate(dc.returnedAt)}` : ''}. ` : ''}Edit it and send it again.` };
       case DC_STATUS.PENDING_RETURN:
       case DC_STATUS.PARTIALLY_RETURNED:
-        return { title: dc.status === DC_STATUS.PENDING_RETURN ? 'Waiting for the goods to come back' : 'Part of it has come back', body: late > 0 ? `The return was due on ${formatDate(dc.validityDate)}.` : dc.validityDate ? `Expected back by ${formatDate(dc.validityDate)}.` : 'Record what comes back on the web for now.' };
+        return {
+          title: `${totalOut} still to come back`,
+          body: !dc.validityDate
+            ? 'Record what comes back.'
+            : late > 0
+              ? `Return was due on ${formatDate(dc.validityDate)}: ${late} ${late === 1 ? 'day' : 'days'} overdue. Record what comes back.`
+              : `Return due on ${formatDate(dc.validityDate)}. Record what comes back.`,
+        };
       case DC_STATUS.FULLY_RETURNED:
-        return { title: 'All back', body: 'Everything on this challan has come back.' };
+        return { title: 'All back', body: dc.returnClosureNote ? `${said(dc.returnClosureNote)}Marked fully returned by the approver.` : 'Everything that went out has come back.' };
       case DC_STATUS.CANCELLED:
         return { title: 'Cancelled', body: 'It can be restored as a Draft with the same number.' };
       default:
@@ -155,6 +168,8 @@ export default function DeliveryChallanDetail() {
           </View>
         ) : null}
 
+        {canRecordReturn ? <Button title="Record Inward Return" onPress={() => router.push({ pathname: '/sales/delivery-challans/return', params: { id: dc.id } })} /> : null}
+
         <Button title="Share PDF" tone="secondary" onPress={() => void actions.share(dc)} busy={actions.sharing} />
 
         {can(PERMISSIONS.DELIVERY_CHALLANS.UPDATE) && (dc.status === DC_STATUS.DRAFT || dc.status === DC_STATUS.RETURNED) ? (
@@ -209,9 +224,14 @@ export default function DeliveryChallanDetail() {
                 <Text style={styles.small}>
                   {Number(item.qty)} {item.uom}
                   {Number(item.unitPrice) ? ` × ${amount(item.unitPrice)}` : ''}
-                  {returnable && Number(item.returnedQty) > 0 ? ` · Back ${Number(item.returnedQty)}` : ''}
                   {Number(item.invoicedQty) > 0 ? ` · ${DC_INVOICE_TEXT.INVOICED} ${DC_INVOICE_TEXT.invoicedOf(Number(item.invoicedQty), Number(item.qty))}` : ''}
                 </Text>
+                {returnable ? (
+                  <Text style={styles.small}>
+                    {item.expectedReturnQty !== null && item.expectedReturnQty !== undefined ? `Expected back: ${expectedBack(item)} · ` : ''}
+                    Returned {returnedQty(item)} · Still out {stillOut(item)} {item.uom}
+                  </Text>
+                ) : null}
                 {item.remarks ? <Text style={styles.small}>{item.remarks}</Text> : null}
                 {/* The customer's material it carries: "Customer material: IDC/… · DC No: … · 2 KGS" */}
                 {(item.inwardUses ?? []).map((u) => (
@@ -296,22 +316,7 @@ export default function DeliveryChallanDetail() {
           </View>
         ) : null}
 
-        {tab === TAB.RETURNS ? (
-          returns.length === 0 ? (
-            <Text style={[styles.sub, { textAlign: 'center', paddingVertical: spacing.lg }]}>Nothing has come back yet.</Text>
-          ) : (
-            <View style={[styles.card, { padding: 0 }]}>
-              {returns.map((r, i) => (
-                <View key={r.id} style={[styles.linked, i > 0 && styles.lineDivider]}>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text style={styles.lineName}>{r.inwardNumber ?? 'Return'}</Text>
-                    <Text style={styles.small}>{formatDate(r.inwardDate)}</Text>
-                  </View>
-                </View>
-              ))}
-            </View>
-          )
-        ) : null}
+        {tab === TAB.RETURNS ? <ReturnsList returns={returns} /> : null}
 
         {tab === TAB.HISTORY ? <HistoryTimeline entries={dc.auditLogs ?? []} /> : null}
       </ScrollView>

@@ -15,8 +15,9 @@ import { getDocumentLock } from '@/features/company/api';
 import { notify } from '@/lib/notify';
 import { sharePdf } from '@/lib/sharePdf';
 import { cancelDeliveryChallan, dcEditCheck, restoreDeliveryChallan, type DeliveryChallan } from './api';
+import { hasPendingReturn, returnsOpen } from './returns';
 import { pdfName } from './text';
-import { cancelEntry, convertEntry, duplicateEntry, editEntry, openReview, restoreEntry, reviewEntry, sendEntries } from '@/lib/documentMenu';
+import { cancelEntry, convertEntry, duplicateEntry, editEntry, menuItem, openReview, restoreEntry, reviewEntry, sendEntries } from '@/lib/documentMenu';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -24,7 +25,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const NAME = DOCUMENT_NAMES[DOCUMENT_TYPE.DELIVERY_CHALLAN];
 
 /**
- * What an Outward DC can do, as the web's ⋯ menu: Review, Edit, Duplicate, Convert, Share PDF, Send Email, Send WhatsApp, View history, Restore, Cancel.
+ * What an Outward DC can do, as the web's ⋯ menu: Review, Edit, Duplicate, Convert, Share PDF, Send Email, Send WhatsApp, Record Inward Return, View history, Restore, Cancel.
  * `usedOn`: the live invoices using the DC (the detail does not know them: the list sends them per row).
  * An item that doesn't apply now is greyed with the reason (src/lib/documentMenu.ts). `open(doc)` shows the menu; render `sheets` once on the screen.
  * `onHistory`: where View history goes when the screen can show it itself (the detail's History tab).
@@ -107,6 +108,8 @@ export function useDcActions(options: { onHistory?: (dc: DeliveryChallan) => voi
     const cancelled = dc.status === DC_STATUS.CANCELLED;
     const usedOn = dc.usedOnInvoices ?? [];
     const shareWhy = !canShareStatus(SHARE_DOCUMENT.DELIVERY_CHALLAN, dc.status) && SHARE_TEXT.APPROVE_FIRST;
+    // Only a sent Returnable DC with something still out takes a return.
+    const noReturns = dc.type !== DC_TYPE.RETURNABLE ? MENU_REASON.ONLY_RETURNABLE : !returnsOpen(dc) && MENU_REASON.RETURNS_CLOSED;
     // Can it be invoiced at all now (status), and is anything left (the server's canInvoice)?
     const invoiceable = dc.type === DC_TYPE.RETURNABLE
       ? ([DC_STATUS.PENDING_RETURN, DC_STATUS.PARTIALLY_RETURNED, DC_STATUS.FULLY_RETURNED] as string[]).includes(dc.status)
@@ -129,6 +132,7 @@ export function useDcActions(options: { onHistory?: (dc: DeliveryChallan) => voi
       }, can),
       { label: 'Share PDF', onPress: () => void share(dc) },
       ...sendEntries(DOCUMENT_TYPE.DELIVERY_CHALLAN, dc.id, shareWhy),
+      ...(canUpdate ? [menuItem({ label: 'Record Inward Return', onPress: () => router.push({ pathname: '/sales/delivery-challans/return', params: { id: dc.id } }) }, noReturns || (!hasPendingReturn(dc) && MENU_REASON.ALL_BACK))] : []),
       {
         label: 'View history',
         onPress: () => (options.onHistory ? options.onHistory(dc) : router.push({ pathname: '/sales/delivery-challans/[id]', params: { id: dc.id, tab: 'history' } })),
